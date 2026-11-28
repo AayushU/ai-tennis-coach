@@ -17,8 +17,6 @@ final class PublicAPITests: XCTestCase {
         _ = LargeVideoRule(minimumBytes: 1)
         _ = DeletionQueue()
         _ = SortSession()
-        _ = DailyQuota()
-        _ = Entitlements(owned: [])
         _ = GeoPoint(latitude: 0, longitude: 0)
         _ = MonthDay(month: 1, day: 1)
         _ = DaySummary(dayKey: "2025-01-01", photoCount: 1)

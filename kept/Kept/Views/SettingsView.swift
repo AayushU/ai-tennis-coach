@@ -15,18 +15,6 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Pro") {
-                if model.isPro {
-                    Label("Pro is unlocked on this device.", systemImage: "checkmark.seal.fill")
-                        .foregroundStyle(Palette.keep)
-                } else {
-                    LabeledContent("Free sorting left today", value: "\(model.quotaRemaining) of \(DailyQuota.freeDailyLimit)")
-                    Button("Unlock Pro") { model.isPaywallShown = true }
-                }
-                Button("Restore purchase") { Task { await model.store.restore() } }
-                    .disabled(model.store.isWorking)
-            }
-
             Section {
                 Picker("Blurry shots", selection: binding(\.blurSensitivity)) {
                     Text("Only the worst").tag(BlurSensitivity.relaxed)
@@ -100,11 +88,6 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
-        .alert("Purchases", isPresented: Binding(get: { model.store.message != nil && !model.isPaywallShown }, set: { if !$0 { model.store.message = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(model.store.message ?? "")
-        }
     }
 
     private func label(for birthday: Birthday) -> String {
@@ -114,96 +97,5 @@ struct SettingsView: View {
         parts.day = birthday.day
         guard let date = Calendar.current.date(from: parts) else { return "\(birthday.day)/\(birthday.month)" }
         return date.formatted(.dateTime.day().month(.wide))
-    }
-}
-
-struct PaywallView: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-
-    private var features: [(String, String)] {
-        #if os(macOS)
-        return [
-            ("infinity", "Clear out as much as you like, every day"),
-            ("externaldrive", "Archive old originals to your own drive"),
-            ("book.pages", "Unlimited journal pages, synced through your iCloud"),
-        ]
-        #else
-        return [
-            ("infinity", "Swipe through as many photos as you like, every day"),
-            ("book.pages", "Unlimited journal pages, synced through your iCloud"),
-            ("lock", "Still private: everything stays on your device"),
-        ]
-        #endif
-    }
-
-    var body: some View {
-        VStack(spacing: 20) {
-            Image(systemName: "seal.fill")
-                .font(.system(size: 54))
-                .foregroundStyle(Palette.accent)
-            Text("Kept Pro")
-                .font(.largeTitle.weight(.bold))
-            Text("Pay once. No subscription.")
-                .foregroundStyle(.secondary)
-
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(features, id: \.0) { symbol, text in
-                    Label(text, systemImage: symbol)
-                }
-            }
-            .frame(maxWidth: 380, alignment: .leading)
-            .padding(.vertical, 6)
-
-            if model.isPro {
-                Label("Unlocked. Thank you!", systemImage: "checkmark.seal.fill")
-                    .foregroundStyle(Palette.keep)
-            } else {
-                if model.store.offerIsUpgrade {
-                    Text("You already own Pro on iPhone and iPad, so the Mac unlock is discounted.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                Button {
-                    Task { await model.store.purchaseOffer() }
-                } label: {
-                    if model.store.isWorking {
-                        ProgressView()
-                    } else if let offer = model.store.offer {
-                        Text("Unlock for \(offer.displayPrice)")
-                    } else {
-                        Text("Unlock Pro")
-                    }
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(model.store.isWorking)
-
-                Button("Restore purchase") { Task { await model.store.restore() } }
-                    .buttonStyle(.borderless)
-                    .disabled(model.store.isWorking)
-            }
-
-            if let message = model.store.message {
-                Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-
-            Button(model.isPro ? "Done" : "Not now") {
-                model.store.message = nil
-                dismiss()
-            }
-            .buttonStyle(.borderless)
-        }
-        .padding(32)
-        .frame(maxWidth: 480)
-        #if os(macOS)
-        .frame(minWidth: 440)
-        #endif
-        .onChange(of: model.isPro) { _, isPro in
-            if isPro { dismiss() }
-        }
     }
 }

@@ -12,12 +12,12 @@ Read this before anything else.
 
 | Part | State |
 | --- | --- |
-| `KeptCore` (logic library) | Compiles. 64 unit tests pass (Swift 6.0, Linux). |
+| `KeptCore` (logic library) | Compiles. 61 unit tests pass (Swift 6.0, Linux). |
 | `Kept` (SwiftUI app, about 4,200 lines) | Syntax-checked only. **Never compiled against Apple's SDKs and never run.** |
 | `Kept.xcodeproj` | Hand-written. Structure validated by a parser, never opened in Xcode. |
 
-The app was written on Linux, where SwiftUI, PhotoKit, Vision, SwiftData and
-StoreKit do not exist. One read-through review has been done and its findings
+The app was written on Linux, where SwiftUI, PhotoKit, Vision and SwiftData do
+not exist. One read-through review has been done and its findings
 fixed, but a review is not a compiler. Expect to fix some compile errors on the first build in
 Xcode, and expect real-device behaviour (gesture feel, scan speed on a large
 library, iCloud sync timing) to need tuning. Nothing here has been through App
@@ -36,7 +36,8 @@ Review.
 | Archive: copy old originals to your own drive, verify, then remove | Mac | `Views/ArchiveView.swift` |
 | Journal sync through the user's iCloud | all | `Services/JournalStore.swift` |
 | Handoff: continue the open page on another device | all | `Views/PageEditorView.swift` |
-| One-time Pro purchase, daily free allowance | all | `Services/Store.swift` |
+
+Everything is free: there are no purchases, limits or locked features.
 
 Two rules hold everywhere:
 
@@ -56,9 +57,7 @@ Requires Xcode 16 or later, iOS 17+, macOS 14+.
 2. Select the Kept target, then Signing & Capabilities, and choose your team.
 3. Change the bundle identifier `app.kept.Kept` and the iCloud container
    `iCloud.app.kept.Kept` (in both files under `Config/`) to ones you own.
-4. To test purchases locally: Product, Scheme, Edit Scheme, Run, Options, and set
-   StoreKit Configuration to `Config/Products.storekit`.
-5. Run on "My Mac" or an iPhone.
+4. Run on "My Mac" or an iPhone.
 
 iCloud needs a paid developer account. Without one, delete the three iCloud and
 push keys from both entitlements files; the journal then stays on the device and
@@ -84,7 +83,7 @@ swift test
 ```
 KeptCore/     Pure Swift. Every decision the app makes, testable anywhere.
 Kept/         The app. Services talk to Apple frameworks; Views are SwiftUI.
-Config/       Info.plist additions, entitlements, StoreKit test products.
+Config/       Info.plist additions and entitlements.
 ```
 
 `KeptCore` holds the parts worth being sure about:
@@ -99,7 +98,7 @@ Config/       Info.plist additions, entitlements, StoreKit test products.
   lands off the paper.
 - `DayAnalyzer.swift`, `Geo.swift`, `Search.swift`, `Archive.swift`,
   `Cleanup.swift` cover suggestions, map clustering, search ranking, archive
-  planning, and the deletion queue, quota and entitlement rules.
+  planning, and the deletion queue.
 
 ## Known gaps
 
@@ -114,10 +113,6 @@ Config/       Info.plist additions, entitlements, StoreKit test products.
   last-writer-wins.
 - **File sizes** come from an undocumented property on `PHAssetResource`. It is
   widely used, but it is not public API.
-- **Pro gating is a guess.** Free tier: 30 swipes a day on iPhone and iPad, 30
-  deletions a day on Mac. Pro removes both limits and unlocks Archive. Prices
-  live in App Store Connect; the product identifiers are in
-  `KeptCore/Cleanup.swift`.
 - **Clean Up, Discover and Archive are Mac-only** by choice. The code is not
   Mac-specific apart from Archive's folder bookmark, so enabling them on iPad is
   a small change in `AppSection.available`.

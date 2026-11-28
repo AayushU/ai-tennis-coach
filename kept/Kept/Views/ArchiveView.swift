@@ -319,11 +319,7 @@ struct ArchiveView: View {
         switch archiver.phase {
         case .idle:
             Button("Find originals to archive") {
-                if model.isPro {
-                    Task { await archiver.makePlan(rule: rule) }
-                } else {
-                    model.isPaywallShown = true
-                }
+                Task { await archiver.makePlan(rule: rule) }
             }
             .disabled(archiver.destination == nil)
         case .planning:

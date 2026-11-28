@@ -233,44 +233,6 @@ final class DeletionQueueTests: XCTestCase {
         XCTAssertEqual(session.decidedIDs, ["1", "2"])
     }
 
-    func testQuotaResetsEachDay() {
-        var quota = DailyQuota(limit: 3)
-        XCTAssertTrue(quota.consume(on: "2026-01-01"))
-        XCTAssertTrue(quota.consume(2, on: "2026-01-01"))
-        XCTAssertFalse(quota.consume(on: "2026-01-01"))
-        XCTAssertEqual(quota.remaining(on: "2026-01-01"), 0)
-        XCTAssertEqual(quota.remaining(on: "2026-01-02"), 3)
-
-        quota.refund(on: "2026-01-01")
-        XCTAssertEqual(quota.remaining(on: "2026-01-01"), 1)
-
-        XCTAssertTrue(quota.consume(on: "2026-01-02"))
-        XCTAssertEqual(quota.used, 1)
-    }
-
-    func testQuotaRefusesOversizedRequestWithoutSpending() {
-        var quota = DailyQuota(limit: 5)
-        XCTAssertFalse(quota.consume(6, on: "2026-01-01"))
-        XCTAssertEqual(quota.remaining(on: "2026-01-01"), 5)
-    }
-
-    func testEntitlementsAndMacUpgradePricing() {
-        let none = Entitlements()
-        XCTAssertFalse(none.isPro(on: .mobile))
-        XCTAssertEqual(none.offer(on: .mobile), ProductID.mobilePro)
-        XCTAssertEqual(none.offer(on: .mac), ProductID.macPro)
-
-        let phoneOwner = Entitlements(owned: [ProductID.mobilePro])
-        XCTAssertTrue(phoneOwner.isPro(on: .mobile))
-        XCTAssertFalse(phoneOwner.isPro(on: .mac))
-        XCTAssertEqual(phoneOwner.offer(on: .mac), ProductID.macProUpgrade)
-        XCTAssertNil(phoneOwner.offer(on: .mobile))
-
-        let both = Entitlements(owned: [ProductID.mobilePro, ProductID.macProUpgrade])
-        XCTAssertTrue(both.isPro(on: .mac))
-        XCTAssertNil(both.offer(on: .mac))
-    }
-
     func testByteFormat() {
         XCTAssertEqual(ByteFormat.string(512), "512 bytes")
         XCTAssertEqual(ByteFormat.string(1_500), "1.5 KB")

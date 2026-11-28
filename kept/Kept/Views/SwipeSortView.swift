@@ -117,8 +117,6 @@ struct SwipeSortView: View {
 
     private var header: some View {
         HStack {
-            QuotaBadge()
-            Spacer()
             if !deck.isEmpty {
                 Text("\(max(deck.count - position, 0)) to go")
                     .font(.footnote)
@@ -247,10 +245,6 @@ struct SwipeSortView: View {
 
     private func decide(_ decision: SortDecision, asset: PHAsset) {
         guard !isAdvancing else { return }
-        guard model.spendQuota() else {
-            withAnimation(.spring(duration: 0.3)) { drag = .zero }
-            return
-        }
         let id = asset.localIdentifier
         let bytes = sizes[id] ?? 0
         withAnimation(.easeOut(duration: 0.2)) {
@@ -274,7 +268,6 @@ struct SwipeSortView: View {
         guard !isAdvancing, let step = session.undo() else { return }
         ledger.remove(step.id)
         ledger.save()
-        model.refundQuota()
         if position > 0 { position -= 1 }
         drag = .zero
     }

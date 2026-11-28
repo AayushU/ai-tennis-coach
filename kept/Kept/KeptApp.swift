@@ -41,10 +41,6 @@ struct RootView: View {
                 WelcomeView()
             }
         }
-        .sheet(isPresented: $model.isPaywallShown) {
-            PaywallView()
-                .environment(model)
-        }
         // A page being edited on another of the user's devices arrives here.
         .onContinueUserActivity(Handoff.pageActivity) { activity in
             if let dayKey = activity.userInfo?[Handoff.dayKeyField] as? String {
@@ -71,13 +67,6 @@ struct MainView: View {
                 }
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
-            .safeAreaInset(edge: .bottom) {
-                if !model.isPro {
-                    Button("Unlock Pro") { model.isPaywallShown = true }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .padding()
-                }
-            }
         } detail: {
             SectionView(section: model.section)
         }

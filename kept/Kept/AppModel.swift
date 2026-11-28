@@ -56,7 +56,6 @@ struct SettingsData: Codable, Equatable {
     var largeVideoMegabytes = 100
     var birthdays: [Birthday] = []
     var skippedDays: [String] = []
-    var quota = DailyQuota()
     var archiveBookmark: Data?
     var placeNames: [String: String] = [:]
 }
@@ -97,14 +96,12 @@ enum Handoff {
 @Observable
 final class AppModel {
     let library = PhotoLibrary()
-    let store = Store()
     let settings = AppSettings()
     let indexer: LibraryIndexer
 
     var section: AppSection = AppSection.available[0]
     /// Day keys of open pages; the journal's navigation path.
     var journalPath: [String] = []
-    var isPaywallShown = false
 
     @ObservationIgnored private let geocoder = CLGeocoder()
 
@@ -119,35 +116,6 @@ final class AppModel {
     func openPage(_ dayKey: String) {
         section = .journal
         journalPath = [dayKey]
-    }
-
-    // MARK: Free tier
-
-    var isPro: Bool { store.isPro }
-
-    var quotaRemaining: Int {
-        settings.data.quota.remaining(on: today)
-    }
-
-    /// Spend from today's free allowance. Pro is unlimited. Shows the paywall and
-    /// returns false when the allowance cannot cover `amount`.
-    func spendQuota(_ amount: Int = 1) -> Bool {
-        if isPro { return true }
-        var quota = settings.data.quota
-        let allowed = quota.consume(amount, on: today)
-        if allowed {
-            settings.update { $0.quota = quota }
-        } else {
-            isPaywallShown = true
-        }
-        return allowed
-    }
-
-    func refundQuota(_ amount: Int = 1) {
-        guard !isPro else { return }
-        var quota = settings.data.quota
-        quota.refund(amount, on: today)
-        settings.update { $0.quota = quota }
     }
 
     // MARK: Place names

@@ -128,7 +128,7 @@ final class CleanUpModel {
 
     func confirmDelete(using model: AppModel) async {
         let ids = queue.ids
-        guard !ids.isEmpty, model.spendQuota(ids.count) else { return }
+        guard !ids.isEmpty else { return }
         do {
             try await model.library.delete(ids: ids)
             let gone = Set(ids)
@@ -141,7 +141,6 @@ final class CleanUpModel {
             }
             queue.clear()
         } catch {
-            model.refundQuota(ids.count)
             if (error as? PHPhotosError)?.code != .userCancelled {
                 errorMessage = error.localizedDescription
             }
@@ -173,7 +172,6 @@ struct CleanUpView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle("Clean Up")
         .toolbar {
-            ToolbarItem(placement: .automatic) { QuotaBadge() }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     Task { await cleanup.scan(using: model) }

@@ -123,27 +123,6 @@ struct StatTile: View {
     }
 }
 
-/// Shown above anything the free tier limits.
-struct QuotaBadge: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        if !model.isPro {
-            Button {
-                model.isPaywallShown = true
-            } label: {
-                Label("\(model.quotaRemaining) left today", systemImage: "hourglass")
-                    .font(.footnote.weight(.medium))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Palette.sand.opacity(0.5), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .help("Free sorting allowance for today. Pro removes the limit.")
-        }
-    }
-}
-
 struct PrimaryButtonStyle: ButtonStyle {
     var tint = Palette.accent
 

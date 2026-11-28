@@ -55,7 +55,7 @@ public enum StableHash {
 // MARK: - Day keys
 
 /// A calendar day in the user's own time zone, written `yyyy-MM-dd`.
-/// Journal pages, quotas and suggestions are all keyed by it.
+/// Journal pages and suggestions are keyed by it.
 public enum DayKey {
     public static func make(from date: Date, calendar: Calendar = .current) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
