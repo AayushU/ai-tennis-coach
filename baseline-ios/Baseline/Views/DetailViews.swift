@@ -231,7 +231,7 @@ struct SleepDetailView: View {
                 }
             }
             .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                AxisMarks(preset: .aligned, values: .automatic(desiredCount: 4)) { _ in
                     AxisGridLine().foregroundStyle(Color.white.opacity(0.08))
                     AxisValueLabel(format: .dateTime.hour()).foregroundStyle(Theme.textTertiary)
                 }
@@ -343,7 +343,7 @@ struct StrainDetailView: View {
                 }
             }
             .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                AxisMarks(preset: .aligned, values: .automatic(desiredCount: 4)) { _ in
                     AxisValueLabel(format: .dateTime.hour()).foregroundStyle(Theme.textTertiary)
                 }
             }

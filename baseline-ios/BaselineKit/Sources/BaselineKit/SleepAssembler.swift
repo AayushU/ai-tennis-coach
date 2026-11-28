@@ -43,6 +43,22 @@ public enum SleepAssembler {
         return out
     }
 
+    /// Makes one source's segments non-overlapping, so no minute is counted twice. An unstaged "asleep"
+    /// span that covers staged segments is an envelope around them and is dropped in their favour.
+    static func withoutOverlaps(_ segments: [SleepSegment]) -> [SleepSegment] {
+        let valid = segments.filter { $0.end > $0.start }
+        let staged = valid.filter { $0.stage != .asleep }
+        let kept = valid.filter { segment in
+            segment.stage != .asleep || !staged.contains { $0.stage != .awake && $0.start < segment.end && segment.start < $0.end }
+        }
+        var out: [SleepSegment] = []
+        for var segment in kept.sorted(by: { $0.start < $1.start }) {
+            if let last = out.last, segment.start < last.end { segment.start = last.end }
+            if segment.end > segment.start { out.append(segment) }
+        }
+        return out
+    }
+
     /// Splits one source's segments into separate sleeps and trims awake time off both ends.
     static func sessions(from segments: [SleepSegment]) -> [SleepSession] {
         var out: [SleepSession] = []
@@ -50,16 +66,12 @@ public enum SleepAssembler {
         var lastEnd: Date?
 
         func flush() {
-            var trimmed = current
-            while let first = trimmed.first, first.stage == .awake { trimmed.removeFirst() }
-            while let last = trimmed.last, last.stage == .awake { trimmed.removeLast() }
+            let session = SleepSession(segments: current).trimmingAwakeEnds()
             current = []
-            guard !trimmed.isEmpty else { return }
-            let session = SleepSession(segments: trimmed)
             if session.asleep >= minimumSleep { out.append(session) }
         }
 
-        for segment in segments.sorted(by: { $0.start < $1.start }) where segment.end > segment.start {
+        for segment in withoutOverlaps(segments) {
             if let lastEnd, segment.start.timeIntervalSince(lastEnd) > sessionGap { flush() }
             current.append(segment)
             lastEnd = max(lastEnd ?? segment.end, segment.end)

@@ -212,6 +212,15 @@ extension Date {
 }
 
 extension View {
+    /// Paints the strip behind the status bar, so scrolled content does not show through the clock.
+    func opaqueStatusBar() -> some View {
+        overlay(alignment: .top) {
+            Theme.background.ignoresSafeArea(edges: .top).frame(height: 0)
+        }
+    }
+}
+
+extension View {
     /// Scrolls to the card named by the `--anchor=` launch argument once there is data on screen.
     func scrollsToLaunchAnchor(_ proxy: ScrollViewProxy, model: AppModel) -> some View {
         task(id: model.days.count) {

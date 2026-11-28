@@ -153,6 +153,7 @@ public enum Dashboard {
 /// Small, locale-independent number formatting so the same strings come out on every platform.
 public enum Format {
     public static func integer(_ value: Double) -> String {
+        guard value.isFinite, abs(value) < 1e15 else { return "–" }
         let n = Int(value.rounded())
         let digits = String(abs(n))
         var out = ""
@@ -164,6 +165,7 @@ public enum Format {
     }
 
     public static func decimal(_ value: Double, places: Int) -> String {
+        guard value.isFinite, abs(value) < 1e12 else { return "–" }
         let factor = pow(10, Double(places))
         let scaled = Int((abs(value) * factor).rounded())
         let whole = scaled / Int(factor)
@@ -175,6 +177,7 @@ public enum Format {
 
     /// Seconds as "h:mm".
     public static func hoursMinutes(_ seconds: TimeInterval) -> String {
+        guard seconds.isFinite else { return "–" }
         let total = Int((max(0, seconds) / 60).rounded())
         let m = total % 60
         return "\(total / 60):" + (m < 10 ? "0\(m)" : "\(m)")
@@ -182,6 +185,7 @@ public enum Format {
 
     /// Seconds as "7h 45m".
     public static func hoursMinutesLong(_ seconds: TimeInterval) -> String {
+        guard seconds.isFinite else { return "–" }
         let total = Int((max(0, seconds) / 60).rounded())
         if total < 60 { return "\(total)m" }
         return "\(total / 60)h \(total % 60)m"

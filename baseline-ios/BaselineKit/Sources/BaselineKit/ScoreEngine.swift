@@ -26,14 +26,15 @@ public enum ScoreEngine {
 
             // Baselines. HRV only ever compares like with like (RMSSD vs RMSSD).
             let kind = raw.hrvKind ?? history.last(where: { $0.hrv != nil })?.hrvKind ?? .rmssd
-            let hrvHistory = history.filter { $0.hrv != nil && ($0.hrvKind ?? .rmssd) == kind }.compactMap(\.hrv)
+            // A zero or negative reading is a sensor dropout, and its logarithm would poison the baseline.
+            let hrvHistory = history.filter { ($0.hrv ?? 0) > 0 && ($0.hrvKind ?? .rmssd) == kind }.compactMap(\.hrv)
             s.hrvBaseline = baseline(hrvHistory.map { log($0) }, prior: hrvPrior(kind))
             s.rhrBaseline = baseline(history.compactMap(\.restingHR), prior: Baseline(mean: 60, sd: 5, samples: 0))
             s.respBaseline = baseline(history.compactMap(\.respiratoryRate), prior: Baseline(mean: 15, sd: 1, samples: 0))
             s.isCalibrating = hrvHistory.count < calibrationNights
 
-            let resting = raw.restingHR ?? s.rhrBaseline?.mean ?? 60
             let minutes = perMinute(raw.heartRate)
+            let resting = raw.restingHR ?? fallbackRestingHR(history: history, minutes: minutes)
 
             // Strain
             let load = strain(minutes: minutes, restingHR: resting, profile: profile, workouts: raw.workouts)
@@ -101,6 +102,19 @@ public enum ScoreEngine {
         let mean = (n * sampleMean + k * prior.mean) / (n + k)
         let variance = (max(n - 1, 0) * sampleVar + k * prior.sd * prior.sd) / (max(n - 1, 0) + k)
         return Baseline(mean: mean, sd: max(sqrt(variance), prior.sd * 0.35), samples: values.count)
+    }
+
+    /// Stand-in resting heart rate for strain and stress on a day the source did not report one:
+    /// the recent personal average, else the calmest stretch of the day itself. A population figure
+    /// is the last resort, because guessing too low turns an ordinary day into a hard one.
+    static func fallbackRestingHR(history: [RawDay], minutes: [HeartRatePoint]) -> Double {
+        let recent = history.suffix(14).compactMap(\.restingHR)
+        if !recent.isEmpty { return recent.reduce(0, +) / Double(recent.count) }
+        if minutes.count >= 60 {
+            let sorted = minutes.map(\.bpm).sorted()
+            return sorted[sorted.count / 20]   // 5th percentile
+        }
+        return 60
     }
 
     // MARK: Recovery (0–100)

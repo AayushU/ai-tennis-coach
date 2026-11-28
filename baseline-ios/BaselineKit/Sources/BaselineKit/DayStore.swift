@@ -70,12 +70,18 @@ public struct DayStore: Sendable {
         return ((try? JSONDecoder().decode([RawDay].self, from: data)) ?? []).sorted { $0.id < $1.id }
     }
 
-    /// Replaces stored days with freshly fetched ones of the same id and writes the result back.
+    /// Writes freshly fetched days over the stored ones of the same id.
+    /// - Parameter keepingStoredValues: pass true when a source could not be read this time. Fresh values
+    ///   then only fill in or update fields, so a failed sync never erases what an earlier one saved.
     @discardableResult
-    public func upsert(_ fresh: [RawDay]) throws -> [RawDay] {
+    public func upsert(_ fresh: [RawDay], keepingStoredValues: Bool = false) throws -> [RawDay] {
         var byID = Dictionary(load().map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
         for day in fresh where !day.isEmpty || byID[day.id] == nil {
-            byID[day.id] = day
+            if keepingStoredValues, let stored = byID[day.id] {
+                byID[day.id] = DayMerge.merge(primary: day, secondary: stored)
+            } else {
+                byID[day.id] = day
+            }
         }
         let all = Array(byID.values.sorted { $0.id < $1.id }.suffix(retention))
         try save(all)

@@ -43,6 +43,7 @@ struct HomeView: View {
             .refreshable { await model.refresh() }
             .scrollsToLaunchAnchor(proxy, model: model)
             }
+            .opaqueStatusBar()
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Screen.self) { screen in
                 switch screen {
@@ -224,7 +225,7 @@ struct StressCard: View {
             }
         }
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+            AxisMarks(preset: .aligned, values: .automatic(desiredCount: 4)) { _ in
                 AxisValueLabel(format: .dateTime.hour().minute())
                     .foregroundStyle(Theme.textTertiary)
             }
@@ -268,6 +269,8 @@ struct StrainRecoveryCard: View {
         let labels = Dictionary(uniqueKeysWithValues: days.map { ($0.id, $0.date) })
         return Chart {
             ForEach(days) { day in
+                // Each label goes on the outer side of its point, so the two never sit on top of each other.
+                let recoveryOnTop = (day.recovery ?? 0) / 100 >= day.strain / 21 || !day.hasHeartRate
                 if let recovery = day.recovery {
                     LineMark(x: .value("Day", day.id), y: .value("Recovery", recovery / 100), series: .value("Series", "Recovery"))
                         .foregroundStyle(Color.white.opacity(0.3))
@@ -275,7 +278,7 @@ struct StrainRecoveryCard: View {
                     PointMark(x: .value("Day", day.id), y: .value("Recovery", recovery / 100))
                         .foregroundStyle(Theme.recovery(recovery))
                         .symbolSize(70)
-                        .annotation(position: .top, spacing: 4) {
+                        .annotation(position: recoveryOnTop ? .top : .bottom, spacing: 4) {
                             Text(Format.percent(recovery))
                                 .font(Theme.number(12))
                                 .foregroundStyle(Theme.recovery(recovery))
@@ -288,7 +291,7 @@ struct StrainRecoveryCard: View {
                     PointMark(x: .value("Day", day.id), y: .value("Strain", day.strain / 21))
                         .foregroundStyle(Theme.strain)
                         .symbolSize(70)
-                        .annotation(position: .bottom, spacing: 4) {
+                        .annotation(position: recoveryOnTop ? .bottom : .top, spacing: 4) {
                             Text(Format.strain(day.strain))
                                 .font(Theme.number(12))
                                 .foregroundStyle(Theme.strain)

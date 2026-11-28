@@ -15,6 +15,9 @@ struct AppSettings: Codable, Equatable {
     var strainAsPercent = false
     /// Age and sex were typed in by hand, so Health must not overwrite them.
     var profileEditedByHand = false
+    /// When each source was last read in full; nil means its history still has to be fetched.
+    var lastHealthSync: Date?
+    var lastGoogleSync: Date?
 
     private static let key = "baseline.settings.v1"
 
@@ -66,6 +69,7 @@ final class AppModel {
     var initialAnchor: String?
 
     private var raw: [RawDay] = []
+    private var scoringGeneration = 0
     private let calendar = Calendar.current
     private let health = HealthKitSource()
     private let google = GoogleAuth()
@@ -154,36 +158,37 @@ final class AppModel {
 
         let now = Date()
         let todayStart = calendar.startOfDay(for: now)
-        // First sync pulls the whole history; later ones re-read the last few days, which is where late-arriving data lands.
-        let newest = raw.last?.date
-        let haveHistory = raw.count >= historyDays - 5
-        let lookback = haveHistory ? max(3, (newest.map { calendar.dateComponents([.day], from: $0, to: todayStart).day ?? 0 } ?? 0) + 3) : historyDays
-        let from = calendar.date(byAdding: .day, value: -(min(lookback, historyDays) - 1), to: todayStart) ?? todayStart
-
         var problems: [String] = []
         var notes: [String] = []
         var fromHealth: [RawDay] = []
         var fromGoogle: [RawDay] = []
+        var aSourceFailed = false
 
         if settings.healthKitEnabled, HealthKitSource.isAvailable {
             do {
+                let from = syncStart(lastSuccess: settings.lastHealthSync, todayStart: todayStart)
                 fromHealth = try await health.fetchDays(from: from, through: now, calendar: calendar)
                 adoptHealthProfile(now: now)
+                settings.lastHealthSync = now
             } catch {
+                aSourceFailed = true
                 problems.append("Apple Health: \(error.localizedDescription)")
             }
         }
         if googleConnected {
             do {
+                let from = syncStart(lastSuccess: settings.lastGoogleSync, todayStart: todayStart)
                 let result = try await googleClient().fetchDays(from: from, through: now)
                 fromGoogle = result.days
                 notes = result.warnings
+                settings.lastGoogleSync = now
             } catch GoogleHealthError.unauthorized {
                 // The stored tokens no longer work; the user has to connect again.
-                google.signOut()
-                googleConnected = false
+                aSourceFailed = true
+                disconnectGoogle()
                 problems.append(GoogleHealthError.unauthorized.localizedDescription)
             } catch {
+                aSourceFailed = true
                 problems.append("Google Health: \(error.localizedDescription)")
             }
         }
@@ -192,7 +197,8 @@ final class AppModel {
         let merged = DayMerge.merge(primary: fromGoogle, secondary: fromHealth)
         if !merged.isEmpty {
             do {
-                raw = try store.upsert(merged)
+                // If a source could not be read, what it saved on an earlier sync must survive this one.
+                raw = try store.upsert(merged, keepingStoredValues: aSourceFailed)
             } catch {
                 problems.append("Could not save to disk: \(error.localizedDescription)")
                 raw = DayMerge.merge(primary: merged, secondary: raw)
@@ -202,6 +208,19 @@ final class AppModel {
         syncError = problems.isEmpty ? nil : problems.joined(separator: "\n")
         sourceNotes = notes
         await rescore()
+    }
+
+    /// The first day a source should be asked for. A source that has never been read in full gets the whole
+    /// history. Otherwise: back to its last good sync, and further if recent days are still empty, because a
+    /// band that had not synced for a while fills those in late.
+    private func syncStart(lastSuccess: Date?, todayStart: Date) -> Date {
+        let full = calendar.date(byAdding: .day, value: -(historyDays - 1), to: todayStart) ?? todayStart
+        guard let lastSuccess else { return full }
+        var start = calendar.date(byAdding: .day, value: -2, to: min(todayStart, calendar.startOfDay(for: lastSuccess))) ?? full
+        if let hollow = raw.suffix(14).first(where: { $0.sleep == nil && $0.heartRate.isEmpty }) {
+            start = min(start, hollow.date)
+        }
+        return max(full, start)
     }
 
     private func demoDays() async -> [RawDay] {
@@ -227,9 +246,13 @@ final class AppModel {
         let calendar = calendar
         let wasOnToday = days.isEmpty || isViewingToday
         let selectedID = selected?.id
+        scoringGeneration += 1
+        let generation = scoringGeneration
         let scored = await Task.detached(priority: .userInitiated) {
             ScoreEngine.score(raw, profile: profile, calendar: calendar)
         }.value
+        // A newer scoring pass started while this one ran; its result is the one to show.
+        guard generation == scoringGeneration else { return }
         days = scored
         isLoading = false
         if wasOnToday {
@@ -257,6 +280,7 @@ final class AppModel {
     func connectHealth() async {
         do {
             try await health.requestAuthorization()
+            settings.lastHealthSync = nil
             settings.healthKitEnabled = true
             settings.useDemoData = false
             settings.hasOnboarded = true
@@ -269,6 +293,7 @@ final class AppModel {
     func connectGoogle() async {
         do {
             try await google.signIn(clientID: settings.googleClientID)
+            settings.lastGoogleSync = nil
             googleConnected = true
             settings.useDemoData = false
             settings.hasOnboarded = true
@@ -286,6 +311,7 @@ final class AppModel {
     func disconnectGoogle() {
         google.signOut()
         googleConnected = false
+        settings.lastGoogleSync = nil
     }
 
     func useDemo() {
@@ -297,6 +323,8 @@ final class AppModel {
         store.clear()
         raw = []
         lastSync = nil
+        settings.lastHealthSync = nil
+        settings.lastGoogleSync = nil
         await reload()
     }
 

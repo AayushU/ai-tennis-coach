@@ -86,6 +86,9 @@ public struct GoogleHealthClient: Sendable {
                 try await work()
             } catch GoogleHealthError.api(let status, let message) where status != 429 && status < 500 {
                 warnings.append("\(label): \(message)")
+            } catch GoogleHealthError.invalidResponse {
+                // One data type in an unexpected shape should not cost the rest of the sync.
+                warnings.append("\(label): the response could not be read")
             }
         }
         func update(_ date: CivilDate?, _ change: (inout RawDay) -> Void) {
@@ -106,14 +109,15 @@ public struct GoogleHealthClient: Sendable {
         try await attempt("Heart rate variability") {
             for p in try await listDaily("daily-heart-rate-variability", from: start, to: end) {
                 guard let v = p.dailyHeartRateVariability else { continue }
-                let ms = v.averageHeartRateVariabilityMilliseconds?.value ?? v.deepSleepRootMeanSquareOfSuccessiveDifferencesMilliseconds?.value
-                update(v.date) { $0.hrv = ms; $0.hrvKind = ms == nil ? nil : .rmssd }
+                let readings = [v.averageHeartRateVariabilityMilliseconds?.value, v.deepSleepRootMeanSquareOfSuccessiveDifferencesMilliseconds?.value]
+                guard let ms = readings.compactMap({ $0 }).first(where: { $0 > 0 }) else { continue }
+                update(v.date) { $0.hrv = ms; $0.hrvKind = .rmssd }
             }
         }
         try await attempt("Resting heart rate") {
             for p in try await listDaily("daily-resting-heart-rate", from: start, to: end) {
-                guard let v = p.dailyRestingHeartRate else { continue }
-                update(v.date) { $0.restingHR = v.beatsPerMinute?.value }
+                guard let v = p.dailyRestingHeartRate, let bpm = v.beatsPerMinute?.value, bpm > 0 else { continue }
+                update(v.date) { $0.restingHR = bpm }
             }
         }
         try await attempt("Respiratory rate") {
@@ -154,8 +158,10 @@ public struct GoogleHealthClient: Sendable {
             }
             for (id, sessions) in perDay {
                 guard var day = days[id] else { continue }
+                // The night is the session Google marks as main; failing that, the longest one of three hours or more.
                 let candidates = sessions.filter { !$0.nap }
-                let main = candidates.first(where: \.main) ?? candidates.max { $0.session.asleep < $1.session.asleep }
+                let main = candidates.first(where: \.main)
+                    ?? candidates.filter { $0.session.asleep >= SleepAssembler.minimumNight }.max { $0.session.asleep < $1.session.asleep }
                 day.sleep = main?.session
                 day.naps = sessions.filter { $0.session != main?.session }.map(\.session).sorted { $0.start < $1.start }
                 days[id] = day
@@ -511,7 +517,9 @@ enum GoogleHealthParser {
             case "LIGHT": mapped = .light
             case "DEEP": mapped = .deep
             case "REM": mapped = .rem
-            default: mapped = .asleep
+            case "ASLEEP", "SLEEP_STAGE_TYPE_UNSPECIFIED", nil: mapped = .asleep
+            // A stage name this version does not know is not counted as sleep.
+            default: mapped = .awake
             }
             return SleepSegment(stage: mapped, start: start, end: end)
         }
@@ -520,7 +528,8 @@ enum GoogleHealthParser {
                   let end = sleep.interval?.endTime.flatMap(timestamp), end > start else { return nil }
             segments = [SleepSegment(stage: .asleep, start: start, end: end)]
         }
-        return SleepSession(segments: segments)
+        let session = SleepSession(segments: segments).trimmingAwakeEnds()
+        return session.segments.isEmpty ? nil : session
     }
 
     static func workout(from exercise: DataPoint.Exercise, name: String?) -> Workout? {

@@ -47,6 +47,7 @@ struct TrendsView: View {
             .padding(.bottom, 24)
         }
         .background(Theme.background)
+        .opaqueStatusBar()
     }
 
     private func average(_ values: [TrendPoint]) -> Double? {

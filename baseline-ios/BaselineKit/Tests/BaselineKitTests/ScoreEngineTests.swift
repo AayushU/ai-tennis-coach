@@ -102,6 +102,32 @@ final class ScoreEngineTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(last.recovery), 40)
     }
 
+    func testZeroHRVInHistoryCannotPoisonTheBaseline() throws {
+        var days = steadyHistory(lastHRV: 42)
+        days[5].hrv = 0
+        days[9].hrv = -3
+        let last = try XCTUnwrap(ScoreEngine.score(days, profile: profile, calendar: utcCalendar()).last)
+        let recovery = try XCTUnwrap(last.recovery)
+        XCTAssertTrue(recovery.isFinite && (40...80).contains(recovery), "got \(recovery)")
+        XCTAssertEqual(last.hrvBaseline?.samples, 18)
+    }
+
+    func testMissingRestingHeartRateFallsBackToThePersonNotThePopulation() throws {
+        // True resting HR about 72 and a desk day around 92 bpm, with no resting figure from the source.
+        // Against a population 60 this would read as hours of exercise.
+        let days = [day(0) { d, start in
+            for minute in 0..<1320 {
+                let bpm: Double = minute < 480 ? 71 + Double(minute % 3) : 90 + Double(minute % 5)
+                d.heartRate.append(HeartRatePoint(date: start.addingTimeInterval(Double(minute) * 60), bpm: bpm))
+            }
+        }]
+        let s = try XCTUnwrap(ScoreEngine.score(days, profile: profile, calendar: utcCalendar()).last)
+        XCTAssertLessThan(s.strain, 4, "a desk day must not look like training, got \(s.strain)")
+
+        XCTAssertEqual(ScoreEngine.fallbackRestingHR(history: [day(-1) { d, _ in d.restingHR = 66 }, day(-2) { d, _ in d.restingHR = 70 }], minutes: []), 68)
+        XCTAssertEqual(ScoreEngine.fallbackRestingHR(history: [], minutes: []), 60)
+    }
+
     // MARK: Strain
 
     private func heartRate(from start: Date, minutes: Int, bpm: Double) -> [HeartRatePoint] {

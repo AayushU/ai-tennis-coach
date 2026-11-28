@@ -13,6 +13,9 @@ final class DashboardTests: XCTestCase {
         XCTAssertEqual(Format.hoursMinutes(5 * 60), "0:05")
         XCTAssertEqual(Format.hoursMinutesLong(7.75 * 3600), "7h 45m")
         XCTAssertEqual(MetricKind.steps.format(nil), "–")
+        XCTAssertEqual(Format.integer(.nan), "–", "a broken number must print, not crash")
+        XCTAssertEqual(Format.decimal(.infinity, places: 1), "–")
+        XCTAssertEqual(Format.hoursMinutes(.nan), "–")
         XCTAssertEqual(MetricKind.sleepEfficiency.format(95.2), "95%")
     }
 
@@ -128,6 +131,16 @@ final class DayStoreTests: XCTestCase {
         let all = try store.upsert([changed, raw[4], day(-30)])   // the empty day must not be stored over nothing useful
         XCTAssertEqual(all.count, 6)
         XCTAssertEqual(store.load().first { $0.id == changed.id }?.steps, 12345)
+
+        // After a failed source, fresh values fill in but nothing stored is lost.
+        var partial = RawDay(id: raw[1].id, date: raw[1].date)
+        partial.steps = 99_999
+        try store.upsert([partial], keepingStoredValues: true)
+        let kept = try XCTUnwrap(store.load().first { $0.id == raw[1].id })
+        XCTAssertEqual(kept.steps, 99_999)
+        XCTAssertEqual(kept.hrv, raw[1].hrv)
+        XCTAssertEqual(kept.sleep, raw[1].sleep)
+        XCTAssertEqual(kept.heartRate.count, raw[1].heartRate.count)
 
         // An empty refetch never wipes a day that already has data.
         try store.upsert([RawDay(id: raw[0].id, date: raw[0].date)])

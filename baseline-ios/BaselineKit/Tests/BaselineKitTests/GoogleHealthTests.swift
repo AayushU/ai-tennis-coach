@@ -127,7 +127,8 @@ final class GoogleHealthTests: XCTestCase {
         let sleep = try XCTUnwrap(d.sleep)
         XCTAssertEqual(sleep.asleep, 554 * 60, "matches the API's own minutesAsleep")
         XCTAssertEqual(sleep.duration(of: .deep), 90 * 60)
-        XCTAssertEqual(sleep.awake, 600)
+        XCTAssertEqual(sleep.awake, 0, "lying awake before falling asleep is trimmed off")
+        XCTAssertEqual(sleep.start, today.addingTimeInterval(-34 * 60))
         XCTAssertTrue(sleep.hasStages)
         XCTAssertNil(result.days[0].sleep, "a nap is not the night's sleep")
         XCTAssertEqual(result.days[0].naps.first?.asleep, 35 * 60)
@@ -170,6 +171,30 @@ final class GoogleHealthTests: XCTestCase {
         let range = try XCTUnwrap(kcal.body?["range"] as? [String: [String: [String: Int]]])
         XCTAssertEqual(range["start"]?["date"], ["year": 2026, "month": 11, "day": 27])
         XCTAssertEqual(range["end"]?["date"], ["year": 2026, "month": 11, "day": 29], "the end of the range is exclusive")
+    }
+
+    func testDozeIsNotTheNightAndBadReadingsAreDropped() async throws {
+        let api = MockAPI()
+        api.responder = { call, _ in
+            switch call.key {
+            case "sleep/dataPoints":
+                // Band off overnight: only a 50-minute doze, which Google did not flag as a nap.
+                return (200, #"{"dataPoints":[{"sleep":{"interval":{"startTime":"2026-11-28T06:00:00Z","endTime":"2026-11-28T06:50:00Z"},"stages":[{"type":"ASLEEP","startTime":"2026-11-28T06:00:00Z","endTime":"2026-11-28T06:50:00Z"},{"type":"OUT_OF_BED","startTime":"2026-11-28T06:50:00Z","endTime":"2026-11-28T07:30:00Z"}]}}]}"#)
+            case "daily-heart-rate-variability/dataPoints":
+                return (200, #"{"dataPoints":[{"dailyHeartRateVariability":{"date":{"year":2026,"month":11,"day":28},"averageHeartRateVariabilityMilliseconds":0}}]}"#)
+            case "daily-resting-heart-rate/dataPoints":
+                return (200, #"{"dataPoints":[{"dailyRestingHeartRate":{"date":{"year":2026,"month":11,"day":28},"beatsPerMinute":{"unexpected":"shape"}}}]}"#)
+            default:
+                return (200, "{}")
+            }
+        }
+        let result = try await api.client().fetchDays(from: fixedNow, through: fixedNow)
+        let d = try XCTUnwrap(result.days.first)
+        XCTAssertNil(d.sleep, "50 minutes is never the night's sleep")
+        XCTAssertEqual(d.naps.first?.asleep, 50 * 60, "an unknown stage name is not counted as sleep")
+        XCTAssertNil(d.hrv, "a zero HRV reading is a dropout, not a measurement")
+        XCTAssertNil(d.restingHR)
+        XCTAssertEqual(result.warnings, ["Resting heart rate: the response could not be read"], "one unreadable type does not abort the sync")
     }
 
     func testListFollowsPageTokens() async throws {

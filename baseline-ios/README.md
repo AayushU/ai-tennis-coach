@@ -2,9 +2,13 @@
 
 Sleep, recovery and strain scores for a **Fitbit Air**, as a native iOS app. It reads the band's data from Apple Health and the Google Health API, scores every day against your own 30-day baseline, and keeps everything on the phone.
 
-| Home | Recovery | Sleep | Strain |
+| Home | Stress and the week | Recovery | Sleep |
 |---|---|---|---|
-| ![Home](docs/screenshots/home.png) | ![Recovery](docs/screenshots/recovery.png) | ![Sleep](docs/screenshots/sleep.png) | ![Strain](docs/screenshots/strain.png) |
+| ![Home](docs/screenshots/home.png) | ![Stress monitor and weekly chart](docs/screenshots/home-stress.png) | ![Recovery](docs/screenshots/recovery.png) | ![Sleep](docs/screenshots/sleep.png) |
+
+| Sleep stages | Strain | Zones | Trends |
+|---|---|---|---|
+| ![Sleep stages](docs/screenshots/sleep-stages.png) | ![Strain](docs/screenshots/strain.png) | ![Heart-rate zones](docs/screenshots/strain-zones.png) | ![Trends](docs/screenshots/trends.png) |
 
 Screenshots show the built-in demo data.
 
@@ -78,7 +82,7 @@ baseline-ios/
 │   └── Views/                Home, detail screens, trends, settings
 ├── BaselineKit/              Swift package with no Apple-only dependencies
 │   ├── Sources/BaselineKit/  Models, ScoreEngine, Dashboard, Google Health client, demo data, cache
-│   └── Tests/                35 unit tests
+│   └── Tests/                43 unit tests
 └── docs/ALGORITHMS.md
 ```
 

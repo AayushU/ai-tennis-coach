@@ -17,6 +17,8 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
 
     enum AuthError: LocalizedError {
         case missingClientID, cancelled, badCallback, stateMismatch
+        /// Google no longer accepts the stored grant (revoked, or expired after 7 days for an app left in "Testing").
+        case grantRejected(String)
         case server(String)
 
         var errorDescription: String? {
@@ -25,7 +27,7 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
             case .cancelled: return "Sign-in was cancelled."
             case .badCallback: return "Google did not return an authorization code."
             case .stateMismatch: return "The sign-in response did not match this request."
-            case .server(let message): return message
+            case .grantRejected(let message), .server(let message): return message
             }
         }
     }
@@ -35,6 +37,8 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
     private var tokens: Tokens?
     private var refreshTask: Task<String, Error>?
     private var session: ASWebAuthenticationSession?
+    /// Bumped on sign-out so a refresh that was already in flight cannot put tokens back.
+    private var epoch = 0
 
     override init() {
         super.init()
@@ -94,7 +98,9 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
     }
 
     func signOut() {
+        epoch += 1
         tokens = nil
+        refreshTask?.cancel()
         refreshTask = nil
         Self.deleteTokens()
     }
@@ -106,6 +112,7 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
         if let refreshTask { return try await refreshTask.value }
         guard let refreshToken = current.refreshToken else { throw GoogleHealthError.unauthorized }
 
+        let startedIn = epoch
         let task = Task<String, Error> { [weak self] in
             do {
                 let fresh = try await Self.tokenRequest([
@@ -113,11 +120,12 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
                     "refresh_token": refreshToken,
                     "client_id": clientID.trimmingCharacters(in: .whitespacesAndNewlines),
                 ], keeping: refreshToken)
-                self?.tokens = fresh
+                guard let self, self.epoch == startedIn else { throw GoogleHealthError.unauthorized }
+                self.tokens = fresh
                 Self.saveTokens(fresh)
                 return fresh.accessToken
-            } catch AuthError.server {
-                // The refresh token was revoked or has expired (after 7 days while the OAuth app is in "Testing").
+            } catch AuthError.grantRejected {
+                // Only a rejected grant means "sign in again"; a network blip or a Google outage does not.
                 throw GoogleHealthError.unauthorized
             }
         }
@@ -129,21 +137,30 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
     // MARK: Plumbing
 
     private func authenticate(url: URL, scheme: String) async throws -> URL {
-        try await withCheckedThrowingContinuation { continuation in
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
+            // The session may report failure both from start() and through its handler; answer only once.
+            var answered = false
+            func finish(_ result: Result<URL, Error>) {
+                guard !answered else { return }
+                answered = true
+                continuation.resume(with: result)
+            }
             let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { callback, error in
-                if let callback {
-                    continuation.resume(returning: callback)
-                } else if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
-                    continuation.resume(throwing: AuthError.cancelled)
-                } else {
-                    continuation.resume(throwing: error ?? AuthError.badCallback)
+                DispatchQueue.main.async {
+                    if let callback {
+                        finish(.success(callback))
+                    } else if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
+                        finish(.failure(AuthError.cancelled))
+                    } else {
+                        finish(.failure(error ?? AuthError.badCallback))
+                    }
                 }
             }
             session.presentationContextProvider = self
             session.prefersEphemeralWebBrowserSession = false
             self.session = session
             if !session.start() {
-                continuation.resume(throwing: AuthError.server("Could not open the Google sign-in page."))
+                finish(.failure(AuthError.server("Could not open the Google sign-in page.")))
             }
         }
     }
@@ -176,7 +193,9 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
         let (data, _) = try await URLSession.shared.data(for: request)
         let response = try JSONDecoder().decode(Response.self, from: data)
         guard let access = response.access_token else {
-            throw AuthError.server(response.error_description ?? response.error ?? "Google did not issue a token.")
+            let message = response.error_description ?? response.error ?? "Google did not issue a token."
+            if response.error == "invalid_grant" || response.error == "invalid_client" { throw AuthError.grantRejected(message) }
+            throw AuthError.server(message)
         }
         return Tokens(accessToken: access,
                       refreshToken: response.refresh_token ?? oldRefreshToken,

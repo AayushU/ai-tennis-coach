@@ -94,6 +94,14 @@ public struct SleepSession: Codable, Sendable, Hashable {
     }
 
     public func contains(_ date: Date) -> Bool { start <= date && date <= end }
+
+    /// The night from first falling asleep to the final wake-up: lying awake at either end is dropped.
+    public func trimmingAwakeEnds() -> SleepSession {
+        var trimmed = segments
+        while let first = trimmed.first, first.stage == .awake { trimmed.removeFirst() }
+        while let last = trimmed.last, last.stage == .awake { trimmed.removeLast() }
+        return SleepSession(segments: trimmed)
+    }
 }
 
 public struct HeartRatePoint: Codable, Sendable, Hashable {

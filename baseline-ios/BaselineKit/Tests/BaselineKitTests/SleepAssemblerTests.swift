@@ -43,6 +43,18 @@ final class SleepAssemblerTests: XCTestCase {
         XCTAssertEqual(onlyANap?.naps.count, 1)
     }
 
+    func testAnEnvelopeAroundStagedSleepIsNotCountedTwice() throws {
+        // One app writes both an "asleep" span for the whole night and the stages inside it.
+        let segments = [seg(.asleep, -1, 7), seg(.light, -1, 3), seg(.deep, 3, 4.5), seg(.rem, 4.5, 7), seg(.asleep, 14, 14.5)]
+        let nights = try XCTUnwrap(SleepAssembler.nights(segmentsBySource: ["band": segments], calendar: utcCalendar())["2026-11-28"])
+        XCTAssertEqual(nights.main?.asleep ?? 0, 8 * 3600, accuracy: 0.5)
+        XCTAssertEqual(nights.naps.count, 1, "the separate afternoon nap is kept")
+
+        // Plain overlaps are clipped.
+        let overlapping = SleepAssembler.withoutOverlaps([seg(.light, 0, 4), seg(.light, 3, 6), seg(.deep, 1, 2)])
+        XCTAssertEqual(overlapping.map(\.duration).reduce(0, +), 6 * 3600, accuracy: 0.5)
+    }
+
     func testBriefWakeUpsDoNotSplitTheNight() {
         let segments = [seg(.light, -1, 2), seg(.light, 2.75, 7)]   // 45 minutes unrecorded in the middle
         XCTAssertEqual(SleepAssembler.sessions(from: segments).count, 1)
