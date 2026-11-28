@@ -1,0 +1,63 @@
+{
+  "identifier" : "4B2E7A10",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "14.99",
+      "familyShareable" : false,
+      "internalID" : "6800000001",
+      "localizations" : [
+        {
+          "description" : "Unlimited sorting on iPhone and iPad. Pay once.",
+          "displayName" : "Kept Pro",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "app.kept.pro",
+      "referenceName" : "Pro (iPhone and iPad)",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "24.99",
+      "familyShareable" : false,
+      "internalID" : "6800000002",
+      "localizations" : [
+        {
+          "description" : "Unlimited Clean Up and Archive on Mac. Pay once.",
+          "displayName" : "Kept Pro for Mac",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "app.kept.pro.mac",
+      "referenceName" : "Pro (Mac)",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "14.99",
+      "familyShareable" : false,
+      "internalID" : "6800000003",
+      "localizations" : [
+        {
+          "description" : "Mac unlock for people who already own Pro on iPhone or iPad.",
+          "displayName" : "Kept Pro for Mac (upgrade)",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "app.kept.pro.mac.upgrade",
+      "referenceName" : "Pro (Mac upgrade)",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}
