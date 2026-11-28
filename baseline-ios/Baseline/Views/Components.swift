@@ -212,14 +212,12 @@ extension Date {
 }
 
 extension View {
-    /// Scrolls to the card named by the `--anchor=` launch argument, once, shortly after the screen appears.
+    /// Scrolls to the card named by the `--anchor=` launch argument once there is data on screen.
     func scrollsToLaunchAnchor(_ proxy: ScrollViewProxy, model: AppModel) -> some View {
-        onAppear {
-            guard let anchor = model.initialAnchor else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                proxy.scrollTo(anchor, anchor: .top)
-                model.initialAnchor = nil
-            }
+        task(id: model.days.count) {
+            guard let anchor = model.initialAnchor, !model.days.isEmpty else { return }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            proxy.scrollTo(anchor, anchor: .top)
         }
     }
 }

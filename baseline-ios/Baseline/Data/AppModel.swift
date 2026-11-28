@@ -39,11 +39,16 @@ final class AppModel {
     private(set) var days: [DayScores] = []
     var selectedIndex = 0
     private(set) var isSyncing = false
+    /// True until the first set of scores is on screen.
+    private(set) var isLoading = true
     private(set) var lastSync: Date?
     /// The most recent problem worth telling the user about; cleared by the next clean sync.
     private(set) var syncError: String?
     private(set) var sourceNotes: [String] = []
     private(set) var googleConnected = false
+    /// The max heart rate the scores are using: the user's own figure, else the higher of the age estimate and the highest reading on record.
+    private(set) var effectiveMaxHeartRate: Double = 0
+    private(set) var maxHeartRateIsObserved = false
 
     var settings: AppSettings {
         didSet {
@@ -125,7 +130,7 @@ final class AppModel {
     /// Rebuilds everything after the data mode changed.
     func reload() async {
         if settings.useDemoData {
-            raw = DemoData.days(count: historyDays, endingAt: Date(), calendar: calendar)
+            raw = await demoDays()
             syncError = nil
             sourceNotes = []
             await rescore()
@@ -139,7 +144,7 @@ final class AppModel {
     func refresh() async {
         guard !isSyncing else { return }
         if settings.useDemoData {
-            raw = DemoData.days(count: historyDays, endingAt: Date(), calendar: calendar)
+            raw = await demoDays()
             await rescore()
             return
         }
@@ -199,9 +204,26 @@ final class AppModel {
         await rescore()
     }
 
+    private func demoDays() async -> [RawDay] {
+        let count = historyDays
+        let calendar = calendar
+        return await Task.detached(priority: .userInitiated) {
+            DemoData.days(count: count, endingAt: Date(), calendar: calendar)
+        }.value
+    }
+
     private func rescore() async {
         let raw = trimmed(self.raw)
-        let profile = settings.profile
+        var profile = settings.profile
+        // An age formula is only a guess; a harder effort on record is better evidence of the real ceiling.
+        maxHeartRateIsObserved = false
+        if profile.maxHeartRateOverride == nil,
+           let seen = raw.compactMap({ ScoreEngine.perMinute($0.heartRate).map(\.bpm).max() }).max(),
+           seen > profile.maxHeartRate, seen <= 215 {
+            profile.maxHeartRateOverride = seen.rounded()
+            maxHeartRateIsObserved = true
+        }
+        effectiveMaxHeartRate = profile.maxHeartRate
         let calendar = calendar
         let wasOnToday = days.isEmpty || isViewingToday
         let selectedID = selected?.id
@@ -209,6 +231,7 @@ final class AppModel {
             ScoreEngine.score(raw, profile: profile, calendar: calendar)
         }.value
         days = scored
+        isLoading = false
         if wasOnToday {
             selectedIndex = max(0, scored.count - 1)
         } else if let selectedID, let index = scored.firstIndex(where: { $0.id == selectedID }) {

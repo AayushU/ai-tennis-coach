@@ -372,7 +372,7 @@ struct StrainDetailView: View {
 
     private func zones(_ day: DayScores) -> some View {
         let resting = day.raw.restingHR ?? day.rhrBaseline?.mean ?? 60
-        let bounds = ScoreEngine.zoneBounds(restingHR: resting, maxHR: max(model.settings.profile.maxHeartRate, resting + 20))
+        let bounds = ScoreEngine.zoneBounds(restingHR: resting, maxHR: max(model.effectiveMaxHeartRate, resting + 20))
         let longest = max(day.zoneSeconds[1...5].max() ?? 0, 1)
         let colors = [Theme.textTertiary, Theme.teal, Theme.green, Theme.yellow, Theme.orange, Theme.red]
         return VStack(alignment: .leading, spacing: 12) {

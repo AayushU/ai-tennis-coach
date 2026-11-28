@@ -58,7 +58,7 @@ TRIMP += HRR · a · e^(b·HRR)                 Banister 1991; a, b = 0.64, 1.92
 strain = 21 · (1 − e^(−TRIMP / 125))
 ```
 
-HRmax is 208 − 0.7 × age (Tanaka 2001) unless you set it yourself in Settings. An hour at 80 % of heart-rate reserve scores about 14; a day with no exercise scores 3–6.
+HRmax is 208 − 0.7 × age (Tanaka 2001), raised to the highest one-minute heart rate in the stored history if that is higher, unless you set it yourself in Settings. An hour at 80 % of heart-rate reserve scores about 14; a day with no exercise scores 3–6.
 
 Zones 1–5 start at 50, 60, 70, 80 and 90 % of heart-rate reserve (Karvonen). An activity's strain is the same formula over the minutes inside that workout.
 

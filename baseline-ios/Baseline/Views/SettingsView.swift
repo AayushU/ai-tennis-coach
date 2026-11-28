@@ -73,14 +73,14 @@ struct SettingsView: View {
                             get: { override },
                             set: { model.settings.profile.maxHeartRateOverride = $0 }), in: 120...230, step: 1)
                     } else {
-                        LabeledContent("Max heart rate", value: "\(Int(model.settings.profile.maxHeartRate.rounded())) bpm (estimated)")
+                        LabeledContent("Max heart rate", value: "\(Int(model.effectiveMaxHeartRate.rounded())) bpm (\(model.maxHeartRateIsObserved ? "highest recorded" : "estimated"))")
                     }
                     Stepper("Sleep goal: \(Format.hoursMinutesLong(model.settings.profile.sleepGoalHours * 3600))",
                             value: profileBinding(\.sleepGoalHours), in: 6...10, step: 0.25)
                 } header: {
                     Text("About you")
                 } footer: {
-                    Text("Max heart rate sets your zones and strain. The estimate is 208 − 0.7 × age; if you have seen a higher number in a hard effort, enter that instead.")
+                    Text("Max heart rate sets your zones and strain. Baseline starts from 208 − 0.7 × age and moves up to the highest minute it has recorded. If you know your true maximum, enter it.")
                 }
 
                 Section("Display") {

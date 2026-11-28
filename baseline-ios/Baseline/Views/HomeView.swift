@@ -134,14 +134,16 @@ struct EmptyState: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(model.isSyncing ? "Reading your data…" : "No data yet")
+            Text(model.isSyncing || model.isLoading ? "Reading your data…" : "No data yet")
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
-            Text(model.hasRealSource
-                 ? "Nothing has come through for the last few weeks. Open the Google Health app so your band syncs, check that it shares with Apple Health, then pull down to refresh."
-                 : "Connect Apple Health or Google Health in Settings, or switch on demo data to look around.")
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textSecondary)
+            if !model.isLoading {
+                Text(model.hasRealSource
+                     ? "Nothing has come through for the last few weeks. Open the Google Health app so your band syncs, check that it shares with Apple Health, then pull down to refresh."
+                     : "Connect Apple Health or Google Health in Settings, or switch on demo data to look around.")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textSecondary)
+            }
         }
         .card(padding: 20)
         .padding(.top, 40)
