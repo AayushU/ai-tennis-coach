@@ -215,10 +215,10 @@ struct SleepDetailView: View {
                 Spacer()
                 Text("In bed \(Format.hoursMinutes(sleep.inBed))").font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
             }
-            Chart(sleep.segments, id: \.start) { segment in
-                BarMark(xStart: .value("Start", segment.start), xEnd: .value("End", segment.end),
-                        y: .value("Stage", segment.stage.title), height: .ratio(0.7))
-                    .foregroundStyle(Theme.stage(segment.stage))
+            Chart(Array(sleep.segments.enumerated()), id: \.offset) { item in
+                BarMark(xStart: .value("Start", item.element.start), xEnd: .value("End", item.element.end),
+                        y: .value("Stage", item.element.stage.title), height: .ratio(0.7))
+                    .foregroundStyle(Theme.stage(item.element.stage))
                     .cornerRadius(2)
             }
             .chartYScale(domain: rows.map(\.title))
@@ -323,13 +323,7 @@ struct StrainDetailView: View {
     }
 
     private func heartRate(_ day: DayScores) -> some View {
-        // Five-minute means keep the line readable and the chart light.
-        let points = Dictionary(grouping: day.raw.heartRate) { Int($0.date.timeIntervalSinceReferenceDate / 300) }
-            .map { key, values in
-                HeartRatePoint(date: Date(timeIntervalSinceReferenceDate: Double(key) * 300),
-                               bpm: values.map(\.bpm).reduce(0, +) / Double(values.count))
-            }
-            .sorted { $0.date < $1.date }
+        let points = Self.fiveMinuteMeans(day.raw.heartRate)
         return VStack(alignment: .leading, spacing: 14) {
             Text("Heart Rate").eyebrow(Theme.textPrimary)
             Chart(points, id: \.date) { point in
@@ -354,6 +348,23 @@ struct StrainDetailView: View {
             .accessibilityLabel("Heart rate through the day")
         }
         .card()
+    }
+
+    /// Five-minute means keep the line readable and the chart light.
+    private static func fiveMinuteMeans(_ samples: [HeartRatePoint]) -> [HeartRatePoint] {
+        var sums: [Int: Double] = [:]
+        var counts: [Int: Double] = [:]
+        for sample in samples {
+            let bucket = Int(sample.date.timeIntervalSinceReferenceDate / 300)
+            sums[bucket, default: 0] += sample.bpm
+            counts[bucket, default: 0] += 1
+        }
+        var points: [HeartRatePoint] = []
+        for bucket in sums.keys.sorted() {
+            let mean: Double = (sums[bucket] ?? 0) / max(counts[bucket] ?? 1, 1)
+            points.append(HeartRatePoint(date: Date(timeIntervalSinceReferenceDate: Double(bucket) * 300), bpm: mean))
+        }
+        return points
     }
 
     private func zones(_ day: DayScores) -> some View {
