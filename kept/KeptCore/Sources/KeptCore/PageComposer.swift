@@ -26,10 +26,13 @@ public enum PageComposer {
         let h = PageCanvas.height
         let m = PageCanvas.margin
 
-        // Header.
+        // Header. A corner sticker sits at the top right, so the title gives up
+        // that much room on both sides to stay centred and clear of it.
+        let stickerSize = 130.0
+        let titleInset = sticker == nil ? 0 : stickerSize + 30
         page.items.append(.text(
             TextContent(string: title, face: .hand, color: .ink, size: 76, isCentered: true, placeholder: "Title"),
-            x: w / 2, y: m + 70, width: w - 2 * m, height: 110,
+            x: w / 2, y: m + 70, width: w - 2 * m - 2 * titleInset, height: 110,
             rotation: rng.double(in: -1.5...1.5), z: nextZ(), at: now
         ))
         page.items.append(.text(
@@ -65,8 +68,8 @@ public enum PageComposer {
         if let sticker {
             page.items.append(.sticker(
                 sticker,
-                x: w - m - 90, y: m + 90,
-                size: 130,
+                x: w - m - stickerSize / 2, y: m + 70,
+                size: stickerSize,
                 rotation: rng.double(in: -14...14),
                 z: nextZ(), at: now
             ))

@@ -176,6 +176,19 @@ final class JournalPageTests: XCTestCase {
         }
     }
 
+    func testTitleLeavesRoomForTheCornerSticker() {
+        let page = PageComposer.compose(dayKey: "2025-07-12", title: "First time in Lisbon", subtitle: "Saturday", photos: [PhotoRef(localID: "a", aspect: 1.5)], sticker: "plane")
+        let title = page.items.first { $0.text?.placeholder == "Title" }!
+        let sticker = page.items.first { $0.kind == .sticker }!
+        // Even tilted, the sticker's bounding circle stays right of the title box.
+        let stickerReach = sticker.width * 0.5 * 2.0.squareRoot()
+        XCTAssertLessThanOrEqual(title.x + title.width / 2, sticker.x - stickerReach + 40)
+        XCTAssertLessThanOrEqual(sticker.x + sticker.width / 2, PageCanvas.width - PageCanvas.margin + 0.001)
+
+        let plain = PageComposer.compose(dayKey: "2025-07-12", title: "T", subtitle: "S", photos: [])
+        XCTAssertEqual(plain.items.first { $0.text?.placeholder == "Title" }!.width, PageCanvas.width - 2 * PageCanvas.margin)
+    }
+
     func testLayoutIsDeterministicPerDay() {
         let refs = [PhotoRef(localID: "a", aspect: 1.5), PhotoRef(localID: "b", aspect: 0.75)]
         let now = date(1000)
