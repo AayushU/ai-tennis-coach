@@ -59,13 +59,23 @@ jobs:
           xcrun simctl status_bar "$DEVICE" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
           xcrun simctl install "$DEVICE" build/Build/Products/Debug-iphonesimulator/Baseline.app
           mkdir -p docs/screenshots
-          for SCREEN in home recovery sleep strain trends settings; do
+          shoot() {
+            NAME=$1; shift
             xcrun simctl terminate "$DEVICE" com.example.baseline 2>/dev/null || true
-            xcrun simctl launch "$DEVICE" com.example.baseline --demo --screen=$SCREEN
-            sleep 6
-            xcrun simctl io "$DEVICE" screenshot --type=png "docs/screenshots/$SCREEN.png"
-            sips -Z 1400 "docs/screenshots/$SCREEN.png" >/dev/null
-          done
+            xcrun simctl launch "$DEVICE" com.example.baseline --demo "$@"
+            sleep 7
+            xcrun simctl io "$DEVICE" screenshot --type=png "docs/screenshots/$NAME.png"
+            sips -Z 1400 "docs/screenshots/$NAME.png" >/dev/null
+          }
+          shoot home
+          shoot home-stress --anchor=stress
+          shoot recovery --screen=recovery
+          shoot sleep --screen=sleep
+          shoot sleep-stages --screen=sleep --anchor=stages
+          shoot strain --screen=strain
+          shoot strain-zones --screen=strain --anchor=zones
+          shoot trends --screen=trends
+          shoot settings --screen=settings
           xcrun simctl shutdown "$DEVICE"
       - name: Commit screenshots
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[screenshots]')

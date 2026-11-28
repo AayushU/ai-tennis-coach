@@ -60,7 +60,7 @@ struct TrendsView: View {
             Spacer()
             if let average {
                 Text("avg").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
-                Text(Format.decimal(average, places: decimals) + (unit.isEmpty ? "" : " \(unit)"))
+                Text(Format.decimal(average, places: decimals) + (unit == "%" ? "%" : (unit.isEmpty ? "" : " \(unit)")))
                     .font(Theme.number(17)).foregroundStyle(Theme.textPrimary)
             }
         }

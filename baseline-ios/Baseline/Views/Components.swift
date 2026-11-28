@@ -210,3 +210,16 @@ extension Date {
     /// "11:16 PM" in the user's locale.
     var clockText: String { formatted(date: .omitted, time: .shortened) }
 }
+
+extension View {
+    /// Scrolls to the card named by the `--anchor=` launch argument, once, shortly after the screen appears.
+    func scrollsToLaunchAnchor(_ proxy: ScrollViewProxy, model: AppModel) -> some View {
+        onAppear {
+            guard let anchor = model.initialAnchor else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                proxy.scrollTo(anchor, anchor: .top)
+                model.initialAnchor = nil
+            }
+        }
+    }
+}

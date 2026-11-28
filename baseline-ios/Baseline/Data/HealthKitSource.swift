@@ -137,12 +137,11 @@ struct HealthKitSource: Sendable {
 
     // MARK: Sleep sessions
 
-    /// Groups sleep samples into nights. When several apps recorded the same night,
-    /// the one with stages (then the most sleep) is used, so nothing is counted twice.
-    static func sessions(from samples: [HKCategorySample], calendar: Calendar) -> [String: (main: SleepSession?, naps: [SleepSession])] {
+    /// Maps Health's sleep samples to stages per recording app; `SleepAssembler` then picks one app per night.
+    static func sessions(from samples: [HKCategorySample], calendar: Calendar) -> [String: SleepAssembler.Nights] {
         var bySource: [String: [SleepSegment]] = [:]
         for sample in samples {
-            guard let value = HKCategoryValueSleepAnalysis(rawValue: sample.value), sample.endDate > sample.startDate else { continue }
+            guard let value = HKCategoryValueSleepAnalysis(rawValue: sample.value) else { continue }
             let stage: SleepStage
             switch value {
             case .inBed: continue
@@ -155,43 +154,7 @@ struct HealthKitSource: Sendable {
             bySource[sample.sourceRevision.source.bundleIdentifier, default: []]
                 .append(SleepSegment(stage: stage, start: sample.startDate, end: sample.endDate))
         }
-
-        // Per source: split into sessions wherever there is more than an hour between segments.
-        var perDay: [String: [String: [SleepSession]]] = [:]   // day → source → sessions
-        for (source, segments) in bySource {
-            var current: [SleepSegment] = []
-            func flush() {
-                guard !current.isEmpty else { return }
-                var session = SleepSession(segments: current)
-                // Awake time before falling asleep or after the final wake-up is not part of the night.
-                while let first = session.segments.first, first.stage == .awake { session.segments.removeFirst() }
-                while let last = session.segments.last, last.stage == .awake { session.segments.removeLast() }
-                if session.asleep >= 15 * 60 {
-                    perDay[DayID.string(for: session.end, calendar: calendar), default: [:]][source, default: []].append(session)
-                }
-                current = []
-            }
-            var lastEnd: Date?
-            for segment in segments.sorted(by: { $0.start < $1.start }) {
-                if let lastEnd, segment.start.timeIntervalSince(lastEnd) > 3600 { flush() }
-                current.append(segment)
-                lastEnd = max(lastEnd ?? segment.end, segment.end)
-            }
-            flush()
-        }
-
-        var out: [String: (main: SleepSession?, naps: [SleepSession])] = [:]
-        for (day, sources) in perDay {
-            func quality(_ sessions: [SleepSession]) -> (Int, TimeInterval) {
-                (sessions.contains(where: \.hasStages) ? 1 : 0, sessions.map(\.asleep).reduce(0, +))
-            }
-            guard let best = sources.values.max(by: { quality($0) < quality($1) }) else { continue }
-            let longest = best.max { $0.asleep < $1.asleep }
-            // Anything under three hours is a nap, even if it is the only sleep on record.
-            let main = longest.flatMap { $0.asleep >= 3 * 3600 ? $0 : nil }
-            out[day] = (main, best.filter { $0 != main }.sorted { $0.start < $1.start })
-        }
-        return out
+        return SleepAssembler.nights(segmentsBySource: bySource, calendar: calendar)
     }
 
     // MARK: Queries

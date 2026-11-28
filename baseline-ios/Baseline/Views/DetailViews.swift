@@ -8,16 +8,19 @@ private struct DetailScaffold<Content: View>: View {
     @ViewBuilder var content: (DayScores) -> Content
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 12) {
-                if let day = model.selected {
-                    content(day)
-                } else {
-                    EmptyState()
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 12) {
+                    if let day = model.selected {
+                        content(day)
+                    } else {
+                        EmptyState()
+                    }
                 }
+                .padding(.horizontal, Theme.gutter)
+                .padding(.bottom, 24)
             }
-            .padding(.horizontal, Theme.gutter)
-            .padding(.bottom, 24)
+            .scrollsToLaunchAnchor(proxy, model: model)
         }
         .background(Theme.background)
         .navigationTitle(title)
@@ -148,7 +151,7 @@ struct SleepDetailView: View {
                 components(day)
                 SectionHeader(title: model.isViewingToday ? "Last Night's Sleep" : "That Night's Sleep")
                 MetricGroup(readings: Dashboard.readings([.hoursOfSleep, .sleepDebt], days: model.days, index: model.selectedIndex))
-                hypnogram(sleep)
+                hypnogram(sleep).id("stages")
                 needCard(title: "Sleep needed for this night", need: day.sleepNeed)
             } else {
                 Notice(symbol: "bed.double", text: "No sleep recorded for this night. Wear the band to bed, then open the Google Health app in the morning so it syncs.")
@@ -293,7 +296,7 @@ struct StrainDetailView: View {
             } else {
                 summary(day)
                 heartRate(day)
-                zones(day)
+                zones(day).id("zones")
             }
             if !day.raw.workouts.isEmpty {
                 SectionHeader(title: "Activities")

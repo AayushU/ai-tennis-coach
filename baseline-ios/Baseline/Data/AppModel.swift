@@ -57,6 +57,8 @@ final class AppModel {
     /// Set by launch arguments so a screenshot run can open straight onto a screen.
     var initialScreen: Screen?
     var initialTab = 0
+    /// Card to scroll to once the first screen is up (also from launch arguments).
+    var initialAnchor: String?
 
     private var raw: [RawDay] = []
     private let calendar = Calendar.current
@@ -82,6 +84,7 @@ final class AppModel {
             if screen == "trends" { initialTab = 1 }
             if screen == "settings" { initialTab = 2 }
         }
+        initialAnchor = arguments.first(where: { $0.hasPrefix("--anchor=") }).map { String($0.dropFirst("--anchor=".count)) }
         googleConnected = google.isConnected
     }
 

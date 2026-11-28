@@ -10,6 +10,7 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 12) {
                     DayPicker()
@@ -27,6 +28,7 @@ struct HomeView: View {
                         }
                         StressCard(day: day, previous: model.selectedIndex > 0 ? model.days[model.selectedIndex - 1] : nil,
                                    isToday: model.isViewingToday)
+                            .id("stress")
                         StrainRecoveryCard(days: Array(model.days[max(0, model.selectedIndex - 6)...model.selectedIndex]), selectedID: day.id)
                         MetricRow(reading: model.reading(.sleepDebt))
                         MetricRow(reading: model.reading(.sleepEfficiency))
@@ -39,6 +41,8 @@ struct HomeView: View {
             }
             .background(Theme.background)
             .refreshable { await model.refresh() }
+            .scrollsToLaunchAnchor(proxy, model: model)
+            }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Screen.self) { screen in
                 switch screen {
