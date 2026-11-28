@@ -42,6 +42,10 @@ public struct DuplicateGroup: Equatable, Identifiable, Sendable {
     /// Best copy first.
     public var ids: [String]
 
+    public init(ids: [String]) {
+        self.ids = ids
+    }
+
     public var id: String { ids[0] }
     /// The copy we suggest keeping. The rest are pre-selected for removal, and
     /// the user can change that before anything is deleted.

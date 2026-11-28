@@ -68,6 +68,8 @@ final class Store {
     }
 
     func purchaseOffer() async {
+        // The lookup at launch may have failed, for instance while offline.
+        if offer == nil { await loadProducts() }
         guard let product = offer else {
             message = "The store is not reachable right now. Please try again in a moment."
             return

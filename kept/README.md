@@ -12,12 +12,13 @@ Read this before anything else.
 
 | Part | State |
 | --- | --- |
-| `KeptCore` (logic library) | Compiles. 61 unit tests pass (Swift 6.0, Linux). |
+| `KeptCore` (logic library) | Compiles. 64 unit tests pass (Swift 6.0, Linux). |
 | `Kept` (SwiftUI app, about 4,200 lines) | Syntax-checked only. **Never compiled against Apple's SDKs and never run.** |
 | `Kept.xcodeproj` | Hand-written. Structure validated by a parser, never opened in Xcode. |
 
 The app was written on Linux, where SwiftUI, PhotoKit, Vision, SwiftData and
-StoreKit do not exist. Expect to fix some compile errors on the first build in
+StoreKit do not exist. One read-through review has been done and its findings
+fixed, but a review is not a compiler. Expect to fix some compile errors on the first build in
 Xcode, and expect real-device behaviour (gesture feel, scan speed on a large
 library, iCloud sync timing) to need tuning. Nothing here has been through App
 Review.

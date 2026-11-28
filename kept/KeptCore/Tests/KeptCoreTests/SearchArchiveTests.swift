@@ -94,6 +94,27 @@ final class AnalysisCacheTests: XCTestCase {
         XCTAssertEqual(remaining, 1)
     }
 
+    /// Screens read the cache without having run the indexer first. They must
+    /// see what an earlier launch saved, and saving must not wipe it.
+    func testReadsAndSavesWithoutAnExplicitLoad() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("kept-lazy-\(UUID().uuidString).plist")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let first = AnalysisCache(url: url)
+        await first.update(id: "a", modifiedAt: nil) { $0.labels = ["cat": 0.9] }
+        try await first.save()
+
+        let relaunched = AnalysisCache(url: url)
+        let all = await relaunched.all()
+        XCTAssertEqual(all.map(\.id), ["a"])
+
+        let another = AnalysisCache(url: url)
+        try await another.save()
+        let afterBlindSave = AnalysisCache(url: url)
+        let count = await afterBlindSave.count
+        XCTAssertEqual(count, 1, "saving before reading must keep what was on disk")
+    }
+
     func testCorruptFileIsIgnored() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("kept-corrupt-\(UUID().uuidString).plist")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -188,6 +209,10 @@ final class ArchiveTests: XCTestCase {
         manifest.record(.init(id: "a", relativePath: "2019/07/a.jpg", bytes: 10, archivedAt: day(2025, 1, 1), verified: false))
         manifest.record(.init(id: "b", relativePath: "2019/07/b.jpg", bytes: 20, archivedAt: day(2025, 1, 1), verified: true))
         manifest.record(.init(id: "a", relativePath: "2019/07/a.jpg", bytes: 10, archivedAt: day(2025, 1, 2), verified: true))
+
+        manifest.record(.init(id: "live", relativePath: "2019/07/c.HEIC", bytes: 30, archivedAt: day(2025, 1, 2), verified: true, companionPaths: ["2019/07/c.MOV"]))
+        XCTAssertTrue(manifest.takenPaths.contains("2019/07/c.MOV"), "companion files reserve their names too")
+        manifest.entries.removeAll { $0.id == "live" }
 
         XCTAssertEqual(manifest.entries.count, 2)
         XCTAssertEqual(manifest.verifiedIDs, ["a", "b"])

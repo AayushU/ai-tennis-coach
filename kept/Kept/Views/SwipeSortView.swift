@@ -59,6 +59,8 @@ struct SwipeSortView: View {
     @State private var sizes: [String: Int64] = [:]
     @State private var drag: CGSize = .zero
     @State private var isLoading = true
+    /// True while a decided card is leaving the screen. Further taps wait.
+    @State private var isAdvancing = false
     @State private var isReviewing = false
     @State private var errorMessage: String?
 
@@ -195,6 +197,7 @@ struct SwipeSortView: View {
                     .disabled(session.history.isEmpty)
                 roundButton("heart", color: Palette.keep, label: "Keep") { decide(.keep, asset: asset) }
             }
+            .disabled(isAdvancing)
         }
     }
 
@@ -243,6 +246,7 @@ struct SwipeSortView: View {
     // MARK: Actions
 
     private func decide(_ decision: SortDecision, asset: PHAsset) {
+        guard !isAdvancing else { return }
         guard model.spendQuota() else {
             withAnimation(.spring(duration: 0.3)) { drag = .zero }
             return
@@ -256,16 +260,18 @@ struct SwipeSortView: View {
         ledger.insert(id)
         ledger.save()
         // Let the card leave the screen before the next one takes its place.
+        isAdvancing = true
         Task {
             try? await Task.sleep(for: .milliseconds(180))
             position += 1
             drag = .zero
+            isAdvancing = false
             await loadSize(at: position)
         }
     }
 
     private func undo() {
-        guard let step = session.undo() else { return }
+        guard !isAdvancing, let step = session.undo() else { return }
         ledger.remove(step.id)
         ledger.save()
         model.refundQuota()

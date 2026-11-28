@@ -66,8 +66,10 @@ final class Archiver {
 
     private func refreshFreeSpace() {
         guard let destination else { return }
-        let values = try? destination.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        freeBytes = values?.volumeAvailableCapacityForImportantUsage ?? 0
+        let values = try? destination.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        // Some volume formats report nothing for the first figure.
+        let important = values?.volumeAvailableCapacityForImportantUsage ?? 0
+        freeBytes = important > 0 ? important : Int64(values?.volumeAvailableCapacity ?? 0)
     }
 
     var previouslyArchivedCount: Int { manifest.entries.count }
@@ -125,8 +127,15 @@ final class Archiver {
             for item in items {
                 if Task.isCancelled { break }
                 do {
-                    let bytes = try await Self.export(item, to: destination)
-                    manifest.record(.init(id: item.id, relativePath: item.relativePath, bytes: bytes, archivedAt: Date(), verified: true))
+                    let written = try await Self.export(item, to: destination)
+                    manifest.record(.init(
+                        id: item.id,
+                        relativePath: written.primaryPath,
+                        bytes: written.bytes,
+                        archivedAt: Date(),
+                        verified: true,
+                        companionPaths: written.companionPaths.isEmpty ? nil : written.companionPaths
+                    ))
                     verifiedIDs.append(item.id)
                     copied += 1
                 } catch {
@@ -149,9 +158,27 @@ final class Archiver {
         try? data.write(to: destination.appendingPathComponent(ArchiveManifest.filename), options: .atomic)
     }
 
-    /// Writes one asset's originals and returns the bytes that reached the drive.
+    struct Written: Sendable {
+        var bytes: Int64 = 0
+        var primaryPath = ""
+        var companionPaths: [String] = []
+    }
+
+    /// A name in `folder` that no existing file has. The archive never replaces
+    /// a file, whether it put it there or not.
+    nonisolated private static func freeURL(named name: String, in folder: URL) -> URL {
+        var url = folder.appendingPathComponent(name)
+        var attempt = 2
+        while FileManager.default.fileExists(atPath: url.path) {
+            url = folder.appendingPathComponent(ArchivePlanner.numbered(name, attempt))
+            attempt += 1
+        }
+        return url
+    }
+
+    /// Writes one asset's originals and reports what reached the drive.
     /// Throws unless every file exists afterwards with a plausible size.
-    nonisolated private static func export(_ item: ArchivePlanItem, to root: URL) async throws -> Int64 {
+    nonisolated private static func export(_ item: ArchivePlanItem, to root: URL) async throws -> Written {
         guard let asset = PhotoLibrary.asset(id: item.id) else { throw CocoaError(.fileNoSuchFile) }
         let resources = PHAssetResource.assetResources(for: asset)
         let wanted = originalResources(in: resources)
@@ -165,30 +192,37 @@ final class Archiver {
         // Originals kept only in iCloud are downloaded straight to the drive.
         options.isNetworkAccessAllowed = true
 
-        var total: Int64 = 0
+        let folderPath = (item.relativePath as NSString).deletingLastPathComponent
+        var result = Written()
+        var created: [URL] = []
         for resource in wanted {
-            var url = target
-            if resource != primary {
+            let isPrimary = resource == primary
+            var name = target.lastPathComponent
+            if !isPrimary {
                 // Companion files sit beside the main one, sharing its base name.
                 let ext = (resource.originalFilename as NSString).pathExtension
-                url = target.deletingPathExtension().appendingPathExtension(ext.isEmpty ? "dat" : ext)
-                if url == target { url = folder.appendingPathComponent("\(target.deletingPathExtension().lastPathComponent)-2.\(ext)") }
+                name = target.deletingPathExtension().appendingPathExtension(ext.isEmpty ? "dat" : ext).lastPathComponent
             }
-            if FileManager.default.fileExists(atPath: url.path) {
-                try FileManager.default.removeItem(at: url)
-            }
+            let url = freeURL(named: name, in: folder)
+            created.append(url)
             try await PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options)
 
             let written = (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
-            guard written > 0 else { throw CocoaError(.fileWriteUnknown) }
+            var isComplete = written > 0
             if resource.responds(to: NSSelectorFromString("fileSize")),
                let expected = (resource.value(forKey: "fileSize") as? NSNumber)?.int64Value, expected > 0, expected != written {
-                try? FileManager.default.removeItem(at: url)
+                isComplete = false
+            }
+            guard isComplete else {
+                // Clear away only what this call wrote; the names were all new.
+                for file in created { try? FileManager.default.removeItem(at: file) }
                 throw CocoaError(.fileWriteUnknown)
             }
-            total += written
+            let relative = folderPath.isEmpty ? url.lastPathComponent : "\(folderPath)/\(url.lastPathComponent)"
+            if isPrimary { result.primaryPath = relative } else { result.companionPaths.append(relative) }
+            result.bytes += written
         }
-        return total
+        return result
     }
 
     // MARK: Removing originals

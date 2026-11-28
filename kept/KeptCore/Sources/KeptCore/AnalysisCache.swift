@@ -42,23 +42,30 @@ public actor AnalysisCache {
         records = (try? PropertyListDecoder().decode([String: AssetAnalysis].self, from: data)) ?? [:]
     }
 
-    public var count: Int { records.count }
+    public var count: Int {
+        load()
+        return records.count
+    }
 
     public func record(for id: String) -> AssetAnalysis? {
-        records[id]
+        load()
+        return records[id]
     }
 
     public func all() -> [AssetAnalysis] {
-        Array(records.values)
+        load()
+        return Array(records.values)
     }
 
     public func store(_ analysis: AssetAnalysis) {
+        load()
         records[analysis.id] = analysis
         unsavedChanges += 1
     }
 
     /// Merge new fields into whatever is already known about the asset.
     public func update(id: String, modifiedAt: Date?, _ change: @Sendable (inout AssetAnalysis) -> Void) {
+        load()
         var record = records[id] ?? AssetAnalysis(id: id, modifiedAt: modifiedAt)
         if !record.isCurrent(for: modifiedAt) {
             record = AssetAnalysis(id: id, modifiedAt: modifiedAt)
@@ -70,6 +77,7 @@ public actor AnalysisCache {
 
     /// Forget assets that are no longer in the library.
     public func prune(keeping ids: Set<String>) {
+        load()
         let before = records.count
         records = records.filter { ids.contains($0.key) }
         unsavedChanges += before - records.count
@@ -81,6 +89,8 @@ public actor AnalysisCache {
     }
 
     public func save() throws {
+        // Saving an unloaded cache would replace the file with an empty one.
+        load()
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         let data = try encoder.encode(records)

@@ -12,6 +12,8 @@ struct DiscoverView: View {
     @State private var index: [IndexedAsset] = []
     @State private var hits: [SearchHit] = []
     @State private var libraryCount = 0
+    /// Assets the indexer has looked at, including ones it found nothing in.
+    @State private var analyzedCount = 0
     @State private var hasSearched = false
     @State private var preview: SearchHit?
 
@@ -50,13 +52,13 @@ struct DiscoverView: View {
                 Button("Pause") { model.indexer.cancel() }
             } else {
                 Image(systemName: "lock.fill").foregroundStyle(.secondary)
-                Text(index.isEmpty ? "Nothing indexed yet." : "\(index.count) of \(libraryCount) photos searchable, all on this Mac.")
+                Text(analyzedCount == 0 ? "Nothing indexed yet." : "\(analyzedCount) of \(libraryCount) items indexed, all on this Mac.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                 Spacer()
-                if index.count < libraryCount || index.isEmpty {
-                    Button(index.isEmpty ? "Index library" : "Index the rest") {
+                if analyzedCount < libraryCount {
+                    Button(analyzedCount == 0 ? "Index library" : "Index the rest") {
                         Task { await buildIndex() }
                     }
                 }
@@ -105,8 +107,13 @@ struct DiscoverView: View {
     }
 
     private func loadIndex() async {
-        libraryCount = await Task.detached { PHAsset.fetchAssets(with: nil).count }.value
+        // Count the same photos and videos the indexer walks.
+        let ids = await Task.detached {
+            Set(PhotoLibrary.fetchAssets(includeVideos: true, newestFirst: true).map(\.localIdentifier))
+        }.value
+        libraryCount = ids.count
         let records = await model.indexer.cache.all()
+        analyzedCount = records.filter { $0.labels != nil && ids.contains($0.id) }.count
         index = await Task.detached(priority: .userInitiated) {
             records.compactMap { record -> IndexedAsset? in
                 guard let labels = record.labels, !labels.isEmpty || !(record.text ?? "").isEmpty else { return nil }

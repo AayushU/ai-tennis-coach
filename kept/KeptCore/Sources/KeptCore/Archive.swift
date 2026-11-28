@@ -36,10 +36,20 @@ public struct ArchivePlanItem: Equatable, Identifiable, Sendable {
     /// Path under the archive folder, e.g. `2019/07/IMG_1234.HEIC`.
     public var relativePath: String
     public var fileSize: Int64
+
+    public init(id: String, relativePath: String, fileSize: Int64) {
+        self.id = id
+        self.relativePath = relativePath
+        self.fileSize = fileSize
+    }
 }
 
 public struct ArchivePlan: Equatable, Sendable {
     public var items: [ArchivePlanItem]
+
+    public init(items: [ArchivePlanItem] = []) {
+        self.items = items
+    }
 
     public var totalBytes: Int64 { items.map(\.fileSize).reduce(0, +) }
 
@@ -97,7 +107,7 @@ public enum ArchivePlanner {
         return name.isEmpty ? "Untitled" : name
     }
 
-    static func numbered(_ name: String, _ number: Int) -> String {
+    public static func numbered(_ name: String, _ number: Int) -> String {
         guard let dot = name.lastIndex(of: "."), dot != name.startIndex else {
             return "\(name) (\(number))"
         }
@@ -118,13 +128,17 @@ public struct ArchiveManifest: Codable, Equatable, Sendable {
         public var archivedAt: Date
         /// True once the app confirmed the file on the drive has the expected size.
         public var verified: Bool
+        /// Files written alongside the main one: a RAW partner, the moving half
+        /// of a Live Photo.
+        public var companionPaths: [String]?
 
-        public init(id: String, relativePath: String, bytes: Int64, archivedAt: Date, verified: Bool) {
+        public init(id: String, relativePath: String, bytes: Int64, archivedAt: Date, verified: Bool, companionPaths: [String]? = nil) {
             self.id = id
             self.relativePath = relativePath
             self.bytes = bytes
             self.archivedAt = archivedAt
             self.verified = verified
+            self.companionPaths = companionPaths
         }
     }
 
@@ -134,7 +148,9 @@ public struct ArchiveManifest: Codable, Equatable, Sendable {
     public init() {}
 
     public var archivedIDs: Set<String> { Set(entries.map(\.id)) }
-    public var takenPaths: Set<String> { Set(entries.map(\.relativePath)) }
+    public var takenPaths: Set<String> {
+        Set(entries.flatMap { [$0.relativePath] + ($0.companionPaths ?? []) })
+    }
     /// Only these are safe to remove from the library.
     public var verifiedIDs: Set<String> { Set(entries.filter(\.verified).map(\.id)) }
 
