@@ -1,0 +1,77 @@
+name: Baseline iOS
+
+on:
+  push:
+    paths:
+      - "baseline-ios/**"
+      - ".github/workflows/baseline-ios.yml"
+  pull_request:
+    paths:
+      - "baseline-ios/**"
+      - ".github/workflows/baseline-ios.yml"
+
+concurrency:
+  group: baseline-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Scoring core tests (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.0-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift test
+        working-directory: baseline-ios/BaselineKit
+        run: swift test
+
+  app:
+    name: App build (iOS Simulator)
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Build
+        working-directory: baseline-ios
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Baseline.xcodeproj \
+            -scheme Baseline \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            | grep -E "error|warning: unre|\*\* BUILD|^/.*: (error|warning)" || true
+          test -d build/Build/Products/Debug-iphonesimulator/Baseline.app
+      # Screenshots of the demo data, refreshed only when a commit message asks for them.
+      - name: Screenshots
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[screenshots]')
+        working-directory: baseline-ios
+        run: |
+          set -euo pipefail
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r in sorted(d, reverse=True) if 'iOS' in r for x in d[r] if x['name'].startswith('iPhone 16')))")
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl status_bar "$DEVICE" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+          xcrun simctl install "$DEVICE" build/Build/Products/Debug-iphonesimulator/Baseline.app
+          mkdir -p docs/screenshots
+          for SCREEN in home recovery sleep strain trends settings; do
+            xcrun simctl terminate "$DEVICE" com.example.baseline 2>/dev/null || true
+            xcrun simctl launch "$DEVICE" com.example.baseline --demo --screen=$SCREEN
+            sleep 6
+            xcrun simctl io "$DEVICE" screenshot --type=png "docs/screenshots/$SCREEN.png"
+            sips -Z 1400 "docs/screenshots/$SCREEN.png" >/dev/null
+          done
+          xcrun simctl shutdown "$DEVICE"
+      - name: Commit screenshots
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[screenshots]')
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add baseline-ios/docs/screenshots
+          git diff --cached --quiet || git commit -m "Update Baseline screenshots"
+          git push

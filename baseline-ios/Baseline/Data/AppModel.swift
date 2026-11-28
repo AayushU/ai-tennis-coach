@@ -1,0 +1,296 @@
+import Foundation
+import Observation
+import BaselineKit
+
+/// Preferences that survive relaunches.
+struct AppSettings: Codable, Equatable {
+    var profile = UserProfile()
+    /// Explore the app with generated data instead of a real source.
+    var useDemoData = false
+    /// The user has been through the Apple Health permission sheet.
+    var healthKitEnabled = false
+    var googleClientID = ""
+    var hasOnboarded = false
+    /// Show strain as 0–100 % of the 21-point scale.
+    var strainAsPercent = false
+    /// Age and sex were typed in by hand, so Health must not overwrite them.
+    var profileEditedByHand = false
+
+    private static let key = "baseline.settings.v1"
+
+    static func load() -> AppSettings {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let settings = try? JSONDecoder().decode(AppSettings.self, from: data) else { return AppSettings() }
+        return settings
+    }
+
+    func save() {
+        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.key) }
+    }
+}
+
+enum Screen: String, Hashable {
+    case recovery, sleep, strain
+}
+
+@MainActor
+@Observable
+final class AppModel {
+    private(set) var days: [DayScores] = []
+    var selectedIndex = 0
+    private(set) var isSyncing = false
+    private(set) var lastSync: Date?
+    /// The most recent problem worth telling the user about; cleared by the next clean sync.
+    private(set) var syncError: String?
+    private(set) var sourceNotes: [String] = []
+    private(set) var googleConnected = false
+
+    var settings: AppSettings {
+        didSet {
+            guard settings != oldValue else { return }
+            settings.save()
+            if settings.profile != oldValue.profile { Task { await rescore() } }
+            if settings.useDemoData != oldValue.useDemoData { Task { await reload() } }
+        }
+    }
+
+    /// Set by launch arguments so a screenshot run can open straight onto a screen.
+    var initialScreen: Screen?
+    var initialTab = 0
+
+    private var raw: [RawDay] = []
+    private let calendar = Calendar.current
+    private let health = HealthKitSource()
+    private let google = GoogleAuth()
+    private let store: DayStore
+    /// Days fetched on first launch: the 30-day baseline plus two weeks of weekly comparisons.
+    private let historyDays = 45
+
+    init() {
+        var settings = AppSettings.load()
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--demo") {
+            settings.useDemoData = true
+            settings.hasOnboarded = true
+        }
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        self.store = DayStore(url: folder.appendingPathComponent("days.json"))
+        self.settings = settings
+
+        if let screen = arguments.first(where: { $0.hasPrefix("--screen=") })?.dropFirst("--screen=".count) {
+            initialScreen = Screen(rawValue: String(screen))
+            if screen == "trends" { initialTab = 1 }
+            if screen == "settings" { initialTab = 2 }
+        }
+        googleConnected = google.isConnected
+    }
+
+    // MARK: Derived state
+
+    var today: DayScores? { days.last }
+    var selected: DayScores? { days.indices.contains(selectedIndex) ? days[selectedIndex] : nil }
+    var isViewingToday: Bool { selectedIndex == days.count - 1 }
+    var hasRealSource: Bool { settings.healthKitEnabled || googleConnected }
+    var healthAvailable: Bool { HealthKitSource.isAvailable }
+
+    func reading(_ kind: MetricKind) -> MetricReading {
+        Dashboard.reading(kind, days: days, index: selectedIndex)
+    }
+
+    func step(_ delta: Int) {
+        selectedIndex = min(max(0, selectedIndex + delta), max(0, days.count - 1))
+    }
+
+    /// The need for the coming night, given how today has gone so far.
+    var tonightNeed: SleepNeed? {
+        today.map { ScoreEngine.sleepNeed(profile: settings.profile, previous: $0) }
+    }
+
+    // MARK: Loading
+
+    /// Shows what is on disk straight away, then syncs.
+    func start() async {
+        if settings.useDemoData {
+            await reload()
+            return
+        }
+        raw = store.load()
+        await rescore()
+        await refresh()
+    }
+
+    /// Rebuilds everything after the data mode changed.
+    func reload() async {
+        if settings.useDemoData {
+            raw = DemoData.days(count: historyDays, endingAt: Date(), calendar: calendar)
+            syncError = nil
+            sourceNotes = []
+            await rescore()
+        } else {
+            raw = store.load()
+            await rescore()
+            await refresh()
+        }
+    }
+
+    func refresh() async {
+        guard !isSyncing else { return }
+        if settings.useDemoData {
+            raw = DemoData.days(count: historyDays, endingAt: Date(), calendar: calendar)
+            await rescore()
+            return
+        }
+        guard hasRealSource else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+
+        let now = Date()
+        let todayStart = calendar.startOfDay(for: now)
+        // First sync pulls the whole history; later ones re-read the last few days, which is where late-arriving data lands.
+        let newest = raw.last?.date
+        let haveHistory = raw.count >= historyDays - 5
+        let lookback = haveHistory ? max(3, (newest.map { calendar.dateComponents([.day], from: $0, to: todayStart).day ?? 0 } ?? 0) + 3) : historyDays
+        let from = calendar.date(byAdding: .day, value: -(min(lookback, historyDays) - 1), to: todayStart) ?? todayStart
+
+        var problems: [String] = []
+        var notes: [String] = []
+        var fromHealth: [RawDay] = []
+        var fromGoogle: [RawDay] = []
+
+        if settings.healthKitEnabled, HealthKitSource.isAvailable {
+            do {
+                fromHealth = try await health.fetchDays(from: from, through: now, calendar: calendar)
+                adoptHealthProfile(now: now)
+            } catch {
+                problems.append("Apple Health: \(error.localizedDescription)")
+            }
+        }
+        if googleConnected {
+            do {
+                let result = try await googleClient().fetchDays(from: from, through: now)
+                fromGoogle = result.days
+                notes = result.warnings
+            } catch GoogleHealthError.unauthorized {
+                // The stored tokens no longer work; the user has to connect again.
+                google.signOut()
+                googleConnected = false
+                problems.append(GoogleHealthError.unauthorized.localizedDescription)
+            } catch {
+                problems.append("Google Health: \(error.localizedDescription)")
+            }
+        }
+
+        // Google is the Fitbit's own record (and the only place its HRV lives); Health fills whatever is missing.
+        let merged = DayMerge.merge(primary: fromGoogle, secondary: fromHealth)
+        if !merged.isEmpty {
+            do {
+                raw = try store.upsert(merged)
+            } catch {
+                problems.append("Could not save to disk: \(error.localizedDescription)")
+                raw = DayMerge.merge(primary: merged, secondary: raw)
+            }
+        }
+        if problems.isEmpty { lastSync = now }
+        syncError = problems.isEmpty ? nil : problems.joined(separator: "\n")
+        sourceNotes = notes
+        await rescore()
+    }
+
+    private func rescore() async {
+        let raw = trimmed(self.raw)
+        let profile = settings.profile
+        let calendar = calendar
+        let wasOnToday = days.isEmpty || isViewingToday
+        let selectedID = selected?.id
+        let scored = await Task.detached(priority: .userInitiated) {
+            ScoreEngine.score(raw, profile: profile, calendar: calendar)
+        }.value
+        days = scored
+        if wasOnToday {
+            selectedIndex = max(0, scored.count - 1)
+        } else if let selectedID, let index = scored.firstIndex(where: { $0.id == selectedID }) {
+            selectedIndex = index
+        } else {
+            selectedIndex = max(0, scored.count - 1)
+        }
+    }
+
+    /// Drops empty days at the start of the history and makes sure today is present.
+    private func trimmed(_ days: [RawDay]) -> [RawDay] {
+        var days = Array(days.drop { $0.isEmpty })
+        let todayStart = calendar.startOfDay(for: Date())
+        let todayID = DayID.string(for: todayStart, calendar: calendar)
+        if let last = days.last, last.id < todayID {
+            days.append(RawDay(id: todayID, date: todayStart))
+        }
+        return days
+    }
+
+    // MARK: Sources
+
+    func connectHealth() async {
+        do {
+            try await health.requestAuthorization()
+            settings.healthKitEnabled = true
+            settings.useDemoData = false
+            settings.hasOnboarded = true
+            await reload()
+        } catch {
+            syncError = "Apple Health: \(error.localizedDescription)"
+        }
+    }
+
+    func connectGoogle() async {
+        do {
+            try await google.signIn(clientID: settings.googleClientID)
+            googleConnected = true
+            settings.useDemoData = false
+            settings.hasOnboarded = true
+            if !settings.profileEditedByHand, let age = try? await googleClient().fetchAge(), age > 0 {
+                settings.profile.age = age
+            }
+            await reload()
+        } catch GoogleAuth.AuthError.cancelled {
+            // Backing out of the sign-in sheet is not an error.
+        } catch {
+            syncError = "Google Health: \(error.localizedDescription)"
+        }
+    }
+
+    func disconnectGoogle() {
+        google.signOut()
+        googleConnected = false
+    }
+
+    func useDemo() {
+        settings.hasOnboarded = true
+        settings.useDemoData = true
+    }
+
+    func clearCache() async {
+        store.clear()
+        raw = []
+        lastSync = nil
+        await reload()
+    }
+
+    private func googleClient() -> GoogleHealthClient {
+        let google = google
+        let clientID = settings.googleClientID
+        return GoogleHealthClient(
+            transport: { request in
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse else { throw GoogleHealthError.invalidResponse }
+                return (data, http)
+            },
+            accessToken: { force in try await google.accessToken(clientID: clientID, forceRefresh: force) },
+            calendar: calendar)
+    }
+
+    private func adoptHealthProfile(now: Date) {
+        guard !settings.profileEditedByHand else { return }
+        let (age, sex) = health.characteristics(calendar: calendar, now: now)
+        if let age, age > 0 { settings.profile.age = age }
+        if let sex { settings.profile.sex = sex }
+    }
+}
