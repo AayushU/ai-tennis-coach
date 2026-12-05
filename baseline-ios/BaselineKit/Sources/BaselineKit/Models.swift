@@ -94,6 +94,7 @@ public struct SleepSession: Codable, Sendable, Hashable {
     }
 
     public func contains(_ date: Date) -> Bool { start <= date && date <= end }
+    public func overlaps(_ other: SleepSession) -> Bool { start < other.end && other.start < end }
 
     /// The night from first falling asleep to the final wake-up: lying awake at either end is dropped.
     public func trimmingAwakeEnds() -> SleepSession {
@@ -198,6 +199,13 @@ public struct RawDay: Codable, Sendable, Hashable, Identifiable {
         self.heartRate = []
         self.stepBuckets = []
         self.workouts = []
+    }
+
+    /// Naps that are not a second record of the night itself. Two devices (or one device through two
+    /// services) can both report the same night, and the copy must not be credited as a nap.
+    public var napsApartFromNight: [SleepSession] {
+        guard let sleep else { return naps }
+        return naps.filter { !$0.overlaps(sleep) }
     }
 
     public var totalKcal: Double? {

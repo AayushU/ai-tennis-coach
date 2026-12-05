@@ -59,9 +59,10 @@ final class ScoreEngineTests: XCTestCase {
     func testAverageNightLandsInTheMiddleAndHigherHRVRaisesRecovery() throws {
         let typical = try XCTUnwrap(ScoreEngine.score(steadyHistory(lastHRV: 42), profile: profile, calendar: utcCalendar()).last?.recovery)
         let good = try XCTUnwrap(ScoreEngine.score(steadyHistory(lastHRV: 55), profile: profile, calendar: utcCalendar()).last?.recovery)
-        let bad = try XCTUnwrap(ScoreEngine.score(steadyHistory(lastHRV: 30, lastRHR: 62), profile: profile, calendar: utcCalendar()).last?.recovery)
-        XCTAssertTrue((50...80).contains(typical), "typical night scored \(typical)")
-        XCTAssertGreaterThan(good, typical + 10)
+        let bad = try XCTUnwrap(ScoreEngine.score(steadyHistory(lastHRV: 27, lastRHR: 64), profile: profile, calendar: utcCalendar()).last?.recovery)
+        // Steady, sufficient, perfectly regular sleep lifts an otherwise average night into the green.
+        XCTAssertTrue((60...88).contains(typical), "typical night scored \(typical)")
+        XCTAssertGreaterThan(good, typical + 8)
         XCTAssertLessThan(bad, 34, "suppressed HRV with raised resting HR should be red, got \(bad)")
         XCTAssertEqual(RecoveryZone(bad), .red)
         XCTAssertEqual(RecoveryZone(good), .green)
@@ -108,7 +109,7 @@ final class ScoreEngineTests: XCTestCase {
         days[9].hrv = -3
         let last = try XCTUnwrap(ScoreEngine.score(days, profile: profile, calendar: utcCalendar()).last)
         let recovery = try XCTUnwrap(last.recovery)
-        XCTAssertTrue(recovery.isFinite && (40...80).contains(recovery), "got \(recovery)")
+        XCTAssertTrue(recovery.isFinite && (40...88).contains(recovery), "got \(recovery)")
         XCTAssertEqual(last.hrvBaseline?.samples, 18)
     }
 
@@ -180,11 +181,18 @@ final class ScoreEngineTests: XCTestCase {
     // MARK: Sleep
 
     func testSleepPerformanceMatchesTheReferenceNight() {
-        // The WHOOP night this formula was fitted to: 100 % / 72 % / 95 % / 0 % → 87 %.
+        // A WHOOP night from the history the formula is fitted to: 100 % / 72 % / 95 % / 0 % → 87 %.
         let score = ScoreEngine.sleepPerformance(hoursVsNeeded: 1, consistency: 0.72, efficiency: 0.95, highStressShare: 0)
         XCTAssertEqual(score.rounded(), 87)
-        XCTAssertEqual(ScoreEngine.sleepPerformance(hoursVsNeeded: 1, consistency: 1, efficiency: 1, highStressShare: 0), 100, accuracy: 0.001)
-        XCTAssertLessThan(ScoreEngine.sleepPerformance(hoursVsNeeded: 0.5, consistency: 1, efficiency: 1, highStressShare: 0), 51)
+        // WHOOP never scored a night above 90 in that history, so a perfect one tops out at 93.
+        XCTAssertEqual(ScoreEngine.sleepPerformance(hoursVsNeeded: 1, consistency: 1, efficiency: 1, highStressShare: 0), 93, accuracy: 0.001)
+        XCTAssertLessThan(ScoreEngine.sleepPerformance(hoursVsNeeded: 0.5, consistency: 1, efficiency: 1, highStressShare: 0), 70)
+        // Most of the hours credit is earned by 70 % of the need; the last 30 % adds only 8 points.
+        let atKnee = ScoreEngine.sleepPerformance(hoursVsNeeded: 0.7, consistency: 0.7, efficiency: 0.9, highStressShare: 0)
+        let full = ScoreEngine.sleepPerformance(hoursVsNeeded: 1, consistency: 0.7, efficiency: 0.9, highStressShare: 0)
+        let half = ScoreEngine.sleepPerformance(hoursVsNeeded: 0.35, consistency: 0.7, efficiency: 0.9, highStressShare: 0)
+        XCTAssertEqual(full - atKnee, 8, accuracy: 0.001)
+        XCTAssertEqual(atKnee - half, 28, accuracy: 0.001)
     }
 
     func testSleepNeedGrowsWithStrainAndDebtAndShrinksWithNaps() {
@@ -198,6 +206,25 @@ final class ScoreEngineTests: XCTestCase {
         let napStart = previous.raw.date.addingTimeInterval(14 * 3600)
         previous.raw.naps = [SleepSession(segments: [SleepSegment(stage: .asleep, start: napStart, end: napStart.addingTimeInterval(1800))])]
         XCTAssertEqual(ScoreEngine.sleepNeed(profile: profile, previous: previous).total, 8 * 3600 + 1080, accuracy: 0.01)
+    }
+
+    func testASecondRecordOfTheNightIsNotCreditedAsANap() {
+        var previous = DayScores(raw: day(-1), sleepNeed: SleepNeed(baseline: 8 * 3600))
+        let bedtime = previous.raw.date.addingTimeInterval(1 * 3600)
+        previous.raw.sleep = SleepSession(segments: [SleepSegment(stage: .light, start: bedtime, end: bedtime.addingTimeInterval(6 * 3600))])
+        // The same night as another device saw it, a few minutes off at each end.
+        let copy = SleepSession(segments: [SleepSegment(stage: .asleep, start: bedtime.addingTimeInterval(120), end: bedtime.addingTimeInterval(6 * 3600 + 300))])
+        let realNap = SleepSession(segments: [SleepSegment(stage: .asleep, start: bedtime.addingTimeInterval(13 * 3600), end: bedtime.addingTimeInterval(13.5 * 3600))])
+        previous.raw.naps = [copy, realNap]
+        XCTAssertEqual(previous.raw.napsApartFromNight, [realNap])
+        XCTAssertEqual(ScoreEngine.sleepNeed(profile: profile, previous: previous).napCredit, 1800, accuracy: 0.01)
+
+        var other = day(-1)
+        other.naps = [copy]
+        XCTAssertTrue(DayMerge.merge(primary: previous.raw, secondary: other).naps == [realNap])
+        var primary = previous.raw
+        primary.naps = []
+        XCTAssertTrue(DayMerge.merge(primary: primary, secondary: other).naps.isEmpty)
     }
 
     func testSleepDebtBuildsFadesAndIsPaidOffByExtraSleep() {
@@ -218,7 +245,7 @@ final class ScoreEngineTests: XCTestCase {
         let a = SleepSession(segments: [SleepSegment(stage: .light, start: base.addingTimeInterval(-600), end: base.addingTimeInterval(7 * 3600 + 3000))])
         let b = SleepSession(segments: [SleepSegment(stage: .light, start: base.addingTimeInterval(86400 + 600), end: base.addingTimeInterval(86400 + 8 * 3600 + 600))])
         let score = try XCTUnwrap(ScoreEngine.consistency(b, previous: [a], calendar: cal))
-        XCTAssertEqual(score, 1 - 20.0 / 120, accuracy: 0.001)
+        XCTAssertEqual(score, 1 - 20.0 / 240, accuracy: 0.001)
         XCTAssertNil(ScoreEngine.consistency(a, previous: [], calendar: cal))
     }
 

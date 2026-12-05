@@ -52,7 +52,7 @@ public enum ScoreEngine {
             // Tonight's sleep usually starts before midnight, so the evening tail of this day belongs to it.
             let nextSleep = i + 1 < days.count ? days[i + 1].sleep : nil
             s.stress = stress(minutes: minutes, restingHR: resting, maxHR: profile.maxHeartRate,
-                              sleeps: [raw.sleep, nextSleep].compactMap { $0 } + raw.naps,
+                              sleeps: [raw.sleep, nextSleep].compactMap { $0 } + raw.napsApartFromNight,
                               workouts: raw.workouts, steps: raw.stepBuckets)
 
             // Sleep
@@ -121,29 +121,46 @@ public enum ScoreEngine {
 
     /// HRV-led composite of z-scores against the personal baseline, squashed onto 0–100.
     /// Without HRV the remaining signals still give a number, flagged as an estimate.
+    ///
+    /// The weights, slope and offset are fitted to 254 days of one person's WHOOP export (HRV, resting
+    /// heart rate, respiratory rate and sleep performance in, WHOOP's recovery out). With HRV the fit is
+    /// within 6 points on an average day; without it, within 10. docs/ALGORITHMS.md has the details.
     public static func recovery(raw: RawDay, hrvBase: Baseline?, rhrBase: Baseline?, respBase: Baseline?,
                                 sleepPerformance: Double?) -> (score: Double, isEstimate: Bool)? {
+        let zHRV: Double? = {
+            guard let hrv = raw.hrv, hrv > 0, let hrvBase else { return nil }
+            return hrvBase.z(log(hrv)).clamped(-3, 3)
+        }()
+        let zRHR: Double? = {
+            guard let rhr = raw.restingHR, let rhrBase else { return nil }
+            return (-rhrBase.z(rhr)).clamped(-3, 3)
+        }()
+        let zResp: Double? = {
+            guard let resp = raw.respiratoryRate, let respBase else { return nil }
+            return -abs(respBase.z(resp)).clamped(0, 3)
+        }()
+        let zSleep = sleepPerformance.map { (($0 / 100 - 0.75) / 0.12).clamped(-3, 2) }
+        // Sleep alone says too little about the body to call it recovery.
+        guard zHRV != nil || raw.restingHR != nil else { return nil }
+
+        // HRV carries most of the signal when it is there. Without it resting heart rate has to stand in,
+        // and the curve is flatter because the estimate deserves less confidence.
+        let w: RecoveryWeights = zHRV != nil ? .withHRV : .withoutHRV
         var composite = 0.0
         var weight = 0.0
-        var hasHRV = false
-        if let hrv = raw.hrv, hrv > 0, let hrvBase {
-            composite += 0.55 * hrvBase.z(log(hrv)).clamped(-3, 3); weight += 0.55
-            hasHRV = true
+        for (z, share) in [(zHRV, w.hrv), (zRHR, w.rhr), (zResp, w.resp), (zSleep, w.sleep)] {
+            if let z, share > 0 { composite += share * z; weight += share }
         }
-        if let rhr = raw.restingHR, let rhrBase {
-            composite += 0.25 * (-rhrBase.z(rhr)).clamped(-3, 3); weight += 0.25
-        }
-        if let resp = raw.respiratoryRate, let respBase {
-            composite += 0.05 * -abs(respBase.z(resp)).clamped(0, 3); weight += 0.05
-        }
-        if let sleepPerformance {
-            composite += 0.15 * ((sleepPerformance / 100 - 0.85) / 0.12).clamped(-3, 2); weight += 0.15
-        }
-        // Sleep alone says too little about the body to call it recovery.
-        guard hasHRV || raw.restingHR != nil, weight > 0 else { return nil }
+        guard weight > 0 else { return nil }
         composite /= weight
-        let score = (100 / (1 + exp(-(1.25 * composite + 0.35)))).clamped(1, 99)
-        return (score, !hasHRV)
+        let score = (100 / (1 + exp(-(w.slope * composite + w.offset)))).clamped(1, 99)
+        return (score, zHRV == nil)
+    }
+
+    struct RecoveryWeights {
+        var hrv, rhr, resp, sleep, slope, offset: Double
+        static let withHRV = RecoveryWeights(hrv: 0.60, rhr: 0.10, resp: 0.05, sleep: 0.25, slope: 1.2, offset: 0.65)
+        static let withoutHRV = RecoveryWeights(hrv: 0, rhr: 0.55, resp: 0.05, sleep: 0.40, slope: 0.95, offset: 0.62)
     }
 
     // MARK: Strain (0–21)
@@ -263,7 +280,7 @@ public enum ScoreEngine {
         guard let previous else { return need }
         if previous.strain > 10 { need.strain = (previous.strain - 10) * 0.06 * 3600 }
         need.debt = previous.sleepDebt
-        need.napCredit = previous.raw.naps.map(\.asleep).reduce(0, +)
+        need.napCredit = previous.raw.napsApartFromNight.map(\.asleep).reduce(0, +)
         return need
     }
 
@@ -275,15 +292,25 @@ public enum ScoreEngine {
         return (0.5 * previous + 0.5 * (needBeforeDebt - asleep)).clamped(0, maxSleepDebt)
     }
 
-    /// Sufficiency gates the score; consistency, efficiency and overnight stress shape the rest.
-    /// The weights are fitted so that 100 % of need, 72 % consistency, 95 % efficiency and no
-    /// high-stress sleep score 87 %, which is what WHOOP reported for exactly that night.
+    /// Hours against need carry most of the score, and most of that credit is earned by the time 70 % of
+    /// the need is met; the rest comes from consistency, efficiency and a calm night.
+    /// The shape and weights are fitted to 260 nights of one person's WHOOP export, where they land within
+    /// 3.5 points of WHOOP's figure on an average night. A perfect night scores 93, because WHOOP itself
+    /// gave nothing above 90 in that history.
     public static func sleepPerformance(hoursVsNeeded: Double, consistency: Double?, efficiency: Double?, highStressShare: Double?) -> Double {
+        let h = hoursVsNeeded.clamped(0, 1)
         let c = (consistency ?? 0.7).clamped(0, 1)
         let e = (efficiency ?? 0.9).clamped(0, 1)
         let calm = 1 - (highStressShare ?? 0).clamped(0, 1)
-        return 100 * hoursVsNeeded.clamped(0, 1) * (0.45 + 0.45 * c + 0.05 * e + 0.05 * calm)
+        let core = min(h, sufficiencyKnee) / sufficiencyKnee
+        let extra = max(0, h - sufficiencyKnee) / (1 - sufficiencyKnee)
+        return 100 * (0.56 * core + 0.08 * extra + 0.22 * c + 0.04 * e + 0.03 * calm)
     }
+
+    /// Share of the sleep need by which most of the hours credit has been earned.
+    static let sufficiencyKnee = 0.7
+    /// Average shift in bedtime and wake time, in minutes, at which consistency reaches zero.
+    static let consistencySpanMinutes = 240.0
 
     /// 1 = went to bed and woke up at exactly the same times as the previous nights.
     public static func consistency(_ sleep: SleepSession, previous: [SleepSession], calendar: Calendar) -> Double? {
@@ -300,7 +327,7 @@ public enum ScoreEngine {
         let n = Double(previous.count)
         let bedDev = previous.map { gap(minuteOfDay($0.start), minuteOfDay(sleep.start)) }.reduce(0, +) / n
         let wakeDev = previous.map { gap(minuteOfDay($0.end), minuteOfDay(sleep.end)) }.reduce(0, +) / n
-        return (1 - (bedDev + wakeDev) / 2 / 120).clamped(0, 1)
+        return (1 - (bedDev + wakeDev) / 2 / consistencySpanMinutes).clamped(0, 1)
     }
 
     /// Share of the night spent at a high stress level.

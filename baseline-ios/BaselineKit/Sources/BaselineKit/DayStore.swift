@@ -17,6 +17,8 @@ public enum DayMerge {
 
         out.sleep = betterSleep(primary.sleep, secondary.sleep)
         if out.naps.isEmpty { out.naps = secondary.naps }
+        // The other source's record of the same night is not a nap.
+        out.naps = out.napsApartFromNight
         out.restingHR = primary.restingHR ?? secondary.restingHR
         out.respiratoryRate = primary.respiratoryRate ?? secondary.respiratoryRate
         out.spo2 = primary.spo2 ?? secondary.spo2

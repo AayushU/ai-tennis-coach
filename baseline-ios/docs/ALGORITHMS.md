@@ -20,7 +20,7 @@ WHOOP does not publish its formulas, so nothing here is a copy of them. The reco
 
 When both sources are connected, Google Health wins field by field and Apple Health fills the gaps. Two exceptions: the larger step total is kept (the phone counts steps while the band is off), and an RMSSD reading always beats an SDNN one.
 
-A night belongs to the day it ended on. A sleep shorter than three hours, or one Google marks as a nap, counts as a nap. Days run midnight to midnight in the phone's time zone.
+A night belongs to the day it ended on. A "nap" that overlaps the night is a second record of the same night (two devices, or one device through two services) and is ignored. A sleep shorter than three hours, or one Google marks as a nap, counts as a nap. Days run midnight to midnight in the phone's time zone.
 
 ## Baselines
 
@@ -38,15 +38,27 @@ RMSSD and SDNN are different statistics, so an HRV baseline only ever uses night
 z_hrv   =  (ln HRV − mean) / SD                 clamped to ±3
 z_rhr   = −(RHR − mean) / SD                    clamped to ±3
 z_resp  = −|resp − mean| / SD                   clamped to −3…0
-z_sleep =  (sleep performance − 0.85) / 0.12    clamped to −3…2
+z_sleep =  (sleep performance − 0.75) / 0.12    clamped to −3…2
 
-composite = (0.55·z_hrv + 0.25·z_rhr + 0.05·z_resp + 0.15·z_sleep) / (sum of the weights present)
-recovery  = 100 / (1 + e^−(1.25·composite + 0.35))        clamped to 1…99
+with HRV:     composite = (0.60·z_hrv + 0.10·z_rhr + 0.05·z_resp + 0.25·z_sleep) / (sum of the weights present)
+              recovery  = 100 / (1 + e^−(1.2·composite + 0.65))        clamped to 1…99
+
+without HRV:  composite = (0.55·z_rhr + 0.05·z_resp + 0.40·z_sleep) / (sum of the weights present)
+              recovery  = 100 / (1 + e^−(0.95·composite + 0.62))       clamped to 1…99
 ```
 
-A zero or negative HRV reading is treated as a sensor dropout and ignored. An average night lands near 59 %. Green is 67 % and up, yellow 34–66 %, red below 34 %.
+A zero or negative HRV reading is treated as a sensor dropout and ignored. A night with every signal on its baseline and 75 % sleep performance lands near 66 %. Green is 67 % and up, yellow 34–66 %, red below 34 %.
 
-If a night has no HRV, the remaining signals are still combined and the result is labelled an estimate. With neither HRV nor resting heart rate there is no recovery score.
+If a night has no HRV, the result is labelled an estimate. With neither HRV nor resting heart rate there is no recovery score.
+
+The weights, slopes and offsets are fitted to 254 days of one person's WHOOP export, using WHOOP's own HRV, resting heart rate, respiratory rate and sleep performance as inputs and its recovery as the target:
+
+| | Average error against WHOOP | Same colour zone |
+|---|---|---|
+| With HRV | 6 points | 81 % of days |
+| Without HRV | 10 points | not measured |
+
+In that history resting heart rate and respiratory rate add almost nothing once HRV is known, so they keep only a small weight. The fit is one person's data: treat it as a good starting point, not a universal constant. The constants are `ScoreEngine.RecoveryWeights`.
 
 ## Strain (0–21)
 
@@ -80,15 +92,23 @@ Debt builds from short nights, is paid down by sleeping more than you needed, an
 ```
 hours vs. needed = min(1, asleep / need)
 efficiency       = asleep / (first fall-asleep to final wake-up)
-consistency      = 1 − mean(|bedtime Δ|, |wake time Δ| against the previous 4 nights) / 120 min
+consistency      = 1 − mean(|bedtime Δ|, |wake time Δ| against the previous 4 nights) / 240 min
 high sleep stress = share of the night at a stress level of 2 or more
 
-performance = 100 · hours vs. needed · (0.45 + 0.45·consistency + 0.05·efficiency + 0.05·(1 − high sleep stress))
+core  = min(hours vs. needed, 0.7) / 0.7
+extra = max(0, hours vs. needed − 0.7) / 0.3
+
+performance = 100 · (0.56·core + 0.08·extra + 0.22·consistency + 0.04·efficiency + 0.03·(1 − high sleep stress))
 ```
 
 Time differences are measured the short way round the clock, so 23:50 and 00:10 are 20 minutes apart.
 
-The performance weights are fitted to a single WHOOP night (100 % of need, 72 % consistency, 95 % efficiency, 0 % high stress, scored 87 %). One data point pins down very little, so treat the split between the four parts as a starting guess. They are constants in `ScoreEngine.sleepPerformance`.
+The shape and weights are fitted to 260 nights of one person's WHOOP export. Two things in that history set the shape:
+
+- WHOOP's score rises steeply until about 70 % of the stated need is met and only slowly after that, so the hours term has two slopes.
+- WHOOP gave no night above 90 %, so a perfect night here scores 93 rather than 100.
+
+Using WHOOP's own hours, consistency and efficiency, the formula lands within 3.5 points of WHOOP's score on an average night. On 45 nights scored from this app's own inputs the average error was 4 points. The 240-minute consistency span comes from the same export, where it reproduces WHOOP's consistency figure to within 8 points. The constants are in `ScoreEngine.sleepPerformance`.
 
 ## Stress (0–3)
 

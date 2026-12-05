@@ -164,6 +164,8 @@ public struct GoogleHealthClient: Sendable {
                     ?? candidates.filter { $0.session.asleep >= SleepAssembler.minimumNight }.max { $0.session.asleep < $1.session.asleep }
                 day.sleep = main?.session
                 day.naps = sessions.filter { $0.session != main?.session }.map(\.session).sorted { $0.start < $1.start }
+                // A second record of the same night (another device syncing into the account) is not a nap.
+                day.naps = day.napsApartFromNight
                 days[id] = day
             }
         }
