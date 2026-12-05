@@ -133,6 +133,8 @@ final class AppModel {
 
     /// Rebuilds everything after the data mode changed.
     func reload() async {
+        // Nothing on screen yet: say "reading" rather than "no data" until the first scores arrive.
+        if days.isEmpty { isLoading = true }
         if settings.useDemoData {
             raw = await demoDays()
             syncError = nil
