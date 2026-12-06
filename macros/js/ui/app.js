@@ -1,6 +1,6 @@
 // App shell: routes, bottom search bar and tab bar.
 
-import { html, Icon, useRoute, useStore, nav, SheetHost, ToastHost, openSheet, cls } from './h.js';
+import { html, Icon, useRoute, useStore, nav, navKind, SheetHost, ToastHost, openSheet, cls } from './h.js';
 import { state, isEmpty } from '../lib/store.js';
 import { today } from '../lib/dates.js';
 import { Dashboard } from './dashboard.js';
@@ -53,7 +53,7 @@ export function App() {
   const logDate = m.C === FoodLog ? m.props.date : today();
   return html`
     <div class="app">
-      <main class=${cls('screen', !m.search && 'no-search')} key=${path.split('/')[1]}>
+      <main class=${cls('screen', !m.search && 'no-search', 'enter-' + navKind)} key=${path.split('/')[1]}>
         <${m.C} ...${m.props || {}} />
       </main>
       <div class="bottom"><div class="bottom-inner">
