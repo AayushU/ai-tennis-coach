@@ -81,8 +81,12 @@ export function displayName(food) {
 
 /** "1 bottle", "0.9 serving", "4 piece", "150 g" */
 export function servingText(qty, unit) {
-  const q = Math.round(qty * 100) / 100;
-  return `${q} ${unit}`;
+  // Household measures from the USDA files carry their own count ("1 cup", "3 oz", "1/2 pizza"):
+  // fold it into the amount so 2 x "1 cup" reads "2 cup" rather than "2 1 cup".
+  const m = String(unit).match(/^(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+))?\s+(\S.*)$/);
+  let q = qty, label = unit;
+  if (m) { const n = Number(m[1]) / (m[2] ? Number(m[2]) : 1); if (n > 0) { q = qty * n; label = m[3]; } }
+  return `${Math.round(q * 100) / 100} ${label}`;
 }
 
 export function fmtQty(q) { return String(Math.round(q * 100) / 100); }

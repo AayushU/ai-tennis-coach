@@ -4,7 +4,7 @@ import { html, Icon, useStore, useState, useMemo, nav, openSheet, toast, confirm
 import { state, applyImport, exportBackup, restoreBackup, wipeAll, updateSettings, sortedWeights, trendSeries } from '../lib/store.js';
 import { parseCsv, toObjects, readXlsx } from '../lib/files.js';
 import { today, fmtWeekdayMonthDay, fmtFull, WEEKDAYS, monthKey, fmtMonthYear } from '../lib/dates.js';
-import { foodIcon, displayName, nutrientsFor, fmtQty } from '../lib/foodmodel.js';
+import { foodIcon, displayName, nutrientsFor, servingText } from '../lib/foodmodel.js';
 import { tokenize } from '../lib/search.js';
 import { SubBar } from './detail.js';
 import { FoodDetail, FoodEditor, macroLine } from './foodsearch.js';
@@ -64,7 +64,7 @@ function About({ close }) {
     <div class="sheet-head"><h2>About</h2><button class="iconbtn" onClick=${close} aria-label="Close"><${Icon} name="close" size=${20} /></button></div>
     <p class="hint" style="font-size:14px;color:#ddd">Macros ${APP_VERSION} — a personal nutrition, weight-trend and energy-expenditure tracker. Everything you log is stored only on this device (in the browser's local database). Use Back up regularly: clearing website data or deleting the home-screen app removes it.</p>
     <div class="grp"><span>Food data</span></div>
-    <p class="hint">Common foods: USDA National Nutrient Database for Standard Reference, Release 28 (public domain).</p>
+    <p class="hint">Common foods: USDA National Nutrient Database for Standard Reference, Release 28, and USDA Food and Nutrient Database for Dietary Studies (FNDDS) survey foods (both public domain).</p>
     <p class="hint">Barcode and branded-product lookups: Open Food Facts (openfoodfacts.org), available under the Open Database License; and, when you add an API key, USDA FoodData Central (public domain).</p>
     <div class="grp"><span>Software</span></div>
     <p class="hint">Preact and htm (MIT / Apache-2.0), ZXing C++ via zxing-wasm and barcode-detector (Apache-2.0 / MIT), Material Symbols (Apache-2.0), DM Sans and Archivo typefaces (SIL OFL).</p>
@@ -204,7 +204,7 @@ export function FoodLibrary() {
       <div class="search-tabs">${[['all', 'All'], ['custom', 'Custom & recipes'], ['barcode', 'With barcode']].map(([id, l]) => html`<button class=${cls(filter === id && 'on')} onClick=${() => setFilter(id)}>${l}</button>`)}</div>
       ${list.slice(0, limit).map((f) => { const i = Math.min(f.def || 0, f.servings.length - 1); return html`<button class="food" key=${f.id} onClick=${() => openSheet(FoodDetail, { food: f, ctx })}>
         <span class="emoji">${foodIcon(f.name)}</span>
-        <span style="min-width:0"><div class="nm">${displayName(f)}</div><div class="mc">${macroLine(nutrientsFor(f, i, f.defQty || 1))} · ${fmtQty(f.defQty || 1)} ${f.servings[i].label}</div></span>
+        <span style="min-width:0"><div class="nm">${displayName(f)}</div><div class="mc">${macroLine(nutrientsFor(f, i, f.defQty || 1))} · ${servingText(f.defQty || 1, f.servings[i].label)}</div></span>
         <span class="muted" style="font-size:12px;white-space:nowrap">${f.count ? `×${f.count}` : ''}</span></button>`; })}
       ${list.length > limit && html`<button class="btn block-btn" onClick=${() => setLimit(limit + 200)}>Show more (${(list.length - limit).toLocaleString()} left)</button>`}
       ${!list.length && html`<div class="hint" style="margin-top:16px">No foods here yet. Foods you log, scan or create are saved automatically.</div>`}

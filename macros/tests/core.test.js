@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 import { parseCsv, toObjects } from '../js/lib/files.js';
 import { importFoodLog, importWorkbook, brandMapFromHistory, brandOf } from '../js/lib/importer.js';
-import { foodFromPer100g, foodFromServing, nutrientsFor, gramsFor, makeEntry, foodIcon, nameKey, displayName } from '../js/lib/foodmodel.js';
+import { foodFromPer100g, foodFromServing, nutrientsFor, gramsFor, makeEntry, foodIcon, nameKey, displayName, servingText } from '../js/lib/foodmodel.js';
 import { parseTime, parseAnyDate, addDays, diffDays, weekStart, lastNDays, fmtRange } from '../js/lib/dates.js';
 import { kcalFromMacros, tidy, scale } from '../js/lib/nutrients.js';
 import { parseServingSize } from '../js/lib/online.js';
@@ -143,6 +143,16 @@ test('nutrient helpers', () => {
   assert.equal(kcalFromMacros({ protein: 20, fat: 10, carbs: 30 }), 290);
   assert.deepEqual(tidy(scale({ kcal: 100, protein: 3.333333 }, 2)).kcal, 200);
   assert.equal(nameKey('  Greek   YOGURT '), 'greek yogurt');
+});
+
+test('amounts fold in the count that a household measure already carries', () => {
+  assert.equal(servingText(1, '1 cup'), '1 cup');
+  assert.equal(servingText(2, '1 cup, mashed'), '2 cup, mashed');
+  assert.equal(servingText(2, '3 oz'), '6 oz');
+  assert.equal(servingText(3, '1/2 pizza'), '1.5 pizza');
+  assert.equal(servingText(0.9, 'serving'), '0.9 serving');
+  assert.equal(servingText(150, 'g'), '150 g');
+  assert.equal(servingText(1, '12 fl oz can'), '12 fl oz can');
 });
 
 test('food icons follow the main ingredient', () => {

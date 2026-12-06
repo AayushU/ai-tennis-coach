@@ -14,7 +14,7 @@ const SHELL = [
   'js/ui/foodsearch.js', 'js/ui/dialogs.js', 'js/ui/strategy.js', 'js/ui/detail.js', 'js/ui/detail2.js', 'js/ui/more.js', 'js/ui/onboarding.js',
 ];
 // Large files fetched on first use, then kept for offline use.
-const LAZY = ['data/usda.json', 'js/vendor/barcode-detector.js', 'js/vendor/zxing_reader.wasm'];
+const LAZY = ['data/usda.json', 'data/fndds.json', 'js/vendor/barcode-detector.js', 'js/vendor/zxing_reader.wasm'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {

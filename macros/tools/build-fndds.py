@@ -107,7 +107,10 @@ EXCLUDED_NAME = re.compile(r"\bas ingredient\b|\bfor use (?:with|on)\b", re.I)
 
 MAX_PORTIONS = 6
 
-SKIP_PORTION = re.compile(r"^quantity not specified$|^guideline amount\b", re.I)
+# Not measures of the food itself: the amount assumed when a survey respondent
+# gave none, and the amounts assumed when the food is an addition to another one
+# ("Guideline amount per fl oz of beverage").
+SKIP_PORTION = re.compile(r"^quantity not specified\b|\bguideline amount\b", re.I)
 
 # Measures that are rarely what somebody wants to log; they are kept only when
 # there is room left: inch-based ones, raw-to-cooked yields, plain ounces (the

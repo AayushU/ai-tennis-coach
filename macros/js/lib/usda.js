@@ -11,8 +11,8 @@
 // macros/data/fndds.json (macros/tools/build-fndds.py): the USDA FNDDS survey
 //   foods, i.e. foods "as eaten" and mixed dishes (sandwiches, pizza, burritos,
 //   restaurant and fast-food items, coffee drinks). Ids are "f" + the 8-digit
-//   food code; groups are WWEIA food categories. Optional: search works on SR28
-//   alone until, or if never, this file is available.
+//   food code; groups are WWEIA food categories. Optional: without it the
+//   search simply covers SR28 only.
 //
 // Both are searched together. The ranking was tuned on SR28 first, and FNDDS
 // is fitted around it: plain staples stay SR28, prepared dishes come from FNDDS.
@@ -430,7 +430,7 @@ const BRAND_PENALTY = 4;
 const COMMON_BONUS = 0.8;
 const STAPLE_BONUS = 2.5;
 const ALIAS_WEIGHT = 1.05; // an alias hit edges out an equally good name hit
-const SURVEY_ALIAS_WEIGHT = 0.9; // an FNDDS alias does not: the SR28 staple of that name stays first
+const SURVEY_ALIAS_WEIGHT = 0.9; // FNDDS aliases weigh less, so the SR28 staple of the same name stays first
 // Cost of name words the query did not ask for. Early ones change what the food
 // is ("Egg, duck", "Pepper, banana"), later ones only qualify it.
 const EXTRA_WORD_PENALTY = 0.12;
@@ -516,7 +516,10 @@ function indexFood(name, prior, aliases, staple, brands, survey) {
     const text = segments[s];
     if (!text) continue;
     const isHead = s === 0 && segments.length > 1 && (HEADS.has(text) || (survey && SURVEY_HEADS.has(text)));
-    const transparent = isHead || NOISE_SEGMENTS.has(text) || (survey && s > 0 && SURVEY_NOISE.test(text));
+    const surveyNoise = survey && s > 0 && SURVEY_NOISE.test(text);
+    if (surveyNoise && !SURVEY_UNSPECIFIED.test(text)) prior -= SURVEY_QUALIFIER_PENALTY;
+    if (survey && position === 1 && text.startsWith('no ')) prior -= SURVEY_ABSENT_PENALTY;
+    const transparent = isHead || surveyNoise || NOISE_SEGMENTS.has(text);
     const base = SEGMENT_WEIGHTS[Math.min(position, SEGMENT_WEIGHTS.length - 1)];
     const parts = text.split(' ');
     for (let k = 0; k < parts.length; k++) {
@@ -524,6 +527,7 @@ function indexFood(name, prior, aliases, staple, brands, survey) {
       const stem = stemA(word);
       let bias = wordBias[stem];
       if (bias === undefined || seenBias.has(stem)) bias = 0;
+      else if (bias > 0 && surveyNoise && text.startsWith('from ')) bias = 0; // "from raw": cooked from, not served
       else seenBias.add(stem);
       prior += bias;
 
@@ -637,8 +641,16 @@ const SURVEY_HEADS = new Set(['soft drink']);
 
 // Qualifier segments that say where a food came from or what was left on the
 // plate, not what it is: "NFS", "NS as to type of crust", "from restaurant or
-// fast food", "from frozen", "skin not eaten", "lean and fat eaten".
-const SURVEY_NOISE = /^(?:nfs$|ns as to |from )|(?: |^)eaten$/;
+// fast food", "fast food / restaurant", "from frozen", "skin not eaten", "lean
+// and fat eaten". Tested on normalized segments other than the first.
+const SURVEY_NOISE = /^(?:nfs$|ns as to |from |(?:fast food|restaurant|fast food restaurant)$)|(?: |^)eaten$/;
+// ... of which these two say nothing at all. The others cost a hair (a tie-break), so
+// that plain "Coleslaw" comes before "Coleslaw, fast food / restaurant".
+const SURVEY_UNSPECIFIED = /^(?:nfs$|ns as to )/;
+const SURVEY_QUALIFIER_PENALTY = 0.01;
+// The variant that lacks the usual main ingredient ("Pizza, no cheese",
+// "Dumpling, no meat") goes after the regular ones.
+const SURVEY_ABSENT_PENALTY = 0.3;
 
 // FNDDS names a product by putting it in parentheses after a generic
 // description: "Cheeseburger (McDonalds)", "Energy drink (Red Bull)". Lower-case
@@ -806,9 +818,10 @@ function scoreEntry(entry, tokens, scratch) {
 }
 
 /**
- * Search the bundled database. Every query token must match the start of some
- * word in the food name (or one of its aliases). Returns up to `limit` app
- * food objects, best first; [] until the database is loaded.
+ * Search the bundled databases (SR28, plus FNDDS when it is loaded). Every
+ * query token must match the start of some word in the food name (or one of
+ * its aliases). Returns up to `limit` app food objects, best first; [] until
+ * the SR28 database is loaded.
  */
 export function searchUsda(query, limit = 30) {
   if (!index) return [];

@@ -4,7 +4,7 @@ import { html, Icon, useStore, useState, useEffect, useRef, useMemo, openSheet, 
 import { state, addEntries, updateEntry, deleteEntry, saveFood, deleteFood, touchFood, foodByBarcode } from '../lib/store.js';
 import { today, nowTime, parse, fmtWeekdayMonthDay } from '../lib/dates.js';
 import { NUTRIENTS, NUTRIENT, GROUPS, scale, tidy, kcalFromMacros } from '../lib/nutrients.js';
-import { foodIcon, makeEntry, nutrientsFor, displayName, fmtQty, uid, hashStr, nameKey, foodFromServing, OZ } from '../lib/foodmodel.js';
+import { foodIcon, makeEntry, nutrientsFor, displayName, fmtQty, servingText, uid, hashStr, nameKey, foodFromServing, OZ } from '../lib/foodmodel.js';
 import { searchLibrary, searchCommon, ensureUsda, recentFoods, frequentFoods, searchSuggestions } from '../lib/search.js';
 import { searchOnline, lookupBarcode } from '../lib/online.js';
 import { startScanner, decodeImage, validBarcode } from '../lib/barcode.js';
@@ -38,7 +38,7 @@ function FoodRow({ food, ctx, onDone }) {
     <button class="emoji" onClick=${open} tabindex="-1">${foodIcon(food.name)}</button>
     <button style="text-align:left;min-width:0" onClick=${open}>
       <div class="nm">${displayName(food)}${SOURCE_TAG[food.source] && food.source !== 'recipe' && food.source !== 'custom' ? html`<span class="tag">${SOURCE_TAG[food.source]}</span>` : ''}</div>
-      <div class="mc">${macroLine(n)} · ${fmtQty(qty)} ${food.servings[idx].label}</div>
+      <div class="mc">${macroLine(n)} · ${servingText(qty, food.servings[idx].label)}</div>
     </button>
     <button class="add" aria-label=${'Quick log ' + food.name} onClick=${() => { logFood(food, idx, qty, ctx); onDone && onDone(); }}><${Icon} name="add" size=${20} /></button>
   </div>`;
@@ -107,7 +107,7 @@ function Search({ close, ctx }) {
         <div class="grp"><span>Common foods (USDA)</span><span>${common.length || ''}</span></div>
         ${common.map((f) => html`<${FoodRow} key=${f.id} food=${f} ctx=${ctx} onDone=${done} />`)}
         ${!common.length && html`<div class="hint">${usda ? 'No matches.' : 'Loading food database…'}</div>`}`}
-      ${tab === 'common' && !query && html`<div class="hint" style="margin-top:16px">Type to search ${'8,000+'} generic foods from the USDA Standard Reference database. Works offline.</div>`}
+      ${tab === 'common' && !query && html`<div class="hint" style="margin-top:16px">Type to search 13,000+ foods and prepared dishes from the USDA food databases. Works offline.</div>`}
       ${showOnline && html`
         <div class="grp"><span>Online (branded products)</span><span>${online.loading ? html`<i class="spinner"></i>` : online.q === query ? online.list.length || '' : ''}</span></div>
         ${online.q === query && online.list.map((f) => html`<${FoodRow} key=${f.id} food=${f} ctx=${ctx} onDone=${done} />`)}

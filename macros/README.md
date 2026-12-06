@@ -62,7 +62,7 @@ it downloads one JSON file that More → Import data can restore on any device.
 | --- | --- | --- |
 | Your own log | recent / frequent foods, serving sizes you actually use | yours |
 | USDA National Nutrient Database for Standard Reference, Release 28 (`data/usda.json`, 8,257 foods) | offline "common foods" search with household measures and micronutrients | US Government work, public domain |
-| USDA FNDDS survey foods (`data/fndds.json`) | offline search for prepared and restaurant-style dishes | US Government work, public domain |
+| USDA FNDDS 2021–2023 survey foods (`data/fndds.json`, 5,225 foods) | offline search for prepared and restaurant-style dishes | US Government work, public domain |
 | [Open Food Facts](https://world.openfoodfacts.org) | barcode lookups and branded-product search (online) | Open Database License (ODbL); the data is © Open Food Facts contributors |
 | [USDA FoodData Central](https://fdc.nal.usda.gov) branded foods | optional extra online search and barcode source; needs a free API key entered in Settings | public domain |
 

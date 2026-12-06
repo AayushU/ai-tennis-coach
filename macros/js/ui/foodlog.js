@@ -2,7 +2,7 @@ import { html, Icon, useStore, useEffect, useRef, useState, nav, openSheet, r0, 
 import { ProgressBar } from './charts.js';
 import { entriesOn, totalsOn, targetsOn, addEntries, state } from '../lib/store.js';
 import { today, weekStart, addDays, range, parse, WD2, fmtHour, fmtTime12, fmtWeekdayMonthDay, now, diffDays } from '../lib/dates.js';
-import { foodIcon, fmtQty, uid } from '../lib/foodmodel.js';
+import { foodIcon, servingText, uid } from '../lib/foodmodel.js';
 import { openSearch, EntryEditor } from './foodsearch.js';
 import { DayMenu, pickDate } from './dialogs.js';
 
@@ -114,7 +114,7 @@ export function FoodLog({ date }) {
               <span class="emoji">${foodIcon(e.name)}</span>
               <span>
                 <div class="nm">${e.name}</div>
-                <div class="mc"><span class="fl">${r0(e.n.kcal || 0)}<${Flame} size=${12} /></span><span>${r0(e.n.protein || 0)}P</span><span>${r0(e.n.fat || 0)}F</span><span>${r0(e.n.carbs || 0)}C</span><span>•</span><span>${fmtQty(e.qty)} ${e.unit}</span></div>
+                <div class="mc"><span class="fl">${r0(e.n.kcal || 0)}<${Flame} size=${12} /></span><span>${r0(e.n.protein || 0)}P</span><span>${r0(e.n.fat || 0)}F</span><span>${r0(e.n.carbs || 0)}C</span><span>•</span><span>${servingText(e.qty, e.unit)}</span></div>
               </span>
               <span class="editdot"><${Icon} name="edit" fill size=${14} /></span>
             </button>
