@@ -128,7 +128,7 @@ export function WeightTrend() {
         <button class="iconbtn big" aria-label="Toggle goal line" onClick=${() => setFit(!fit)}><${Icon} name="expand" size=${24} /></button>
         <div class="rng">${s ? fmtWeekdayMonthDay(s.key) : dates.length ? fmtRange(dates[0], dates[dates.length - 1]) : ''}</div>
       </div>
-      <div class="chartwrap">
+      <div class="chartwrap" key=${range + gran + fit}>
         <${LineChart} series=${series} n=${bks.length} xLabels=${xLabelsFor(bks, range)} fmtY=${(v) => String(Math.round(v * 10) / 10)} onScrub=${setScrub} tickCount=${6} />
       </div>
       <${RangeBar} range=${range} setRange=${setRange} gran=${gran} setGran=${setGran} />
@@ -201,7 +201,7 @@ export function Expenditure() {
         <button class="iconbtn big" aria-label="Zoom the chart out or in" onClick=${() => setWide(!wide)}><${Icon} name="expand" size=${24} /></button>
         <div class="rng">${s ? fmtWeekdayMonthDay(s.key) : dates.length ? fmtRange(dates[0], dates[dates.length - 1]) : ''}</div>
       </div>
-      <div class="chartwrap">
+      <div class="chartwrap" key=${range + gran + wide}>
         <${LineChart} series=${[{ values: vals, color: 'var(--exp)', width: 2, dots: bks.length <= 31, lead: prevDay ? prevDay.value : null }]} band=${band} bandLead=${prevDay} bandColor="var(--exp-band)" n=${bks.length} expand=${wide ? 1.2 : 0}
           xLabels=${xLabelsFor(bks, range)} fmtY=${(v) => String(Math.round(v))} onScrub=${setScrub} />
       </div>

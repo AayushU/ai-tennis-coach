@@ -21,6 +21,8 @@ async function boot() {
     return;
   }
   root.innerHTML = '';
+  // iOS only shows :active (pressed) styles when a touch listener exists somewhere on the page.
+  document.addEventListener('touchstart', () => {}, { passive: true });
   render(html`<${App} />`, root);
   requestPersistence();
   // Offline cache: on by default when served over HTTPS; add ?sw to the URL to try it on localhost.

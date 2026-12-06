@@ -1,7 +1,7 @@
 // Service worker: makes the app work offline.
 // Same-origin files are served cache-first and refreshed in the background (stale-while-revalidate);
 // calls to food databases on other origins always go to the network.
-const CACHE = 'macros-v1';
+const CACHE = 'macros-v2';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'fonts/dm-sans-latin-standard-normal.woff2', 'fonts/archivo-latin-standard-normal.woff2',

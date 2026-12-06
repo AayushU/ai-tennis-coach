@@ -1,4 +1,4 @@
-import { html, Icon, useStore, useEffect, useRef, useState, nav, openSheet, r0, cls, toast } from './h.js';
+import { html, Icon, useStore, useEffect, useLayoutEffect, useRef, useState, nav, openSheet, r0, cls, toast } from './h.js';
 import { ProgressBar } from './charts.js';
 import { entriesOn, totalsOn, targetsOn, addEntries, state } from '../lib/store.js';
 import { today, weekStart, addDays, range, parse, WD2, fmtHour, fmtTime12, fmtWeekdayMonthDay, now, diffDays } from '../lib/dates.js';
@@ -41,6 +41,10 @@ export function FoodLog({ date }) {
   const week = range(weekStart(date), addDays(weekStart(date), 6));
   const go = (d) => nav('/log/' + d, { replace: true });
   const scrollRef = useRef(null);
+  // which way the day changed, so the new day's timeline can slide in from that side
+  const prevDate = useRef(date);
+  const dayDir = useRef('');
+  if (prevDate.current !== date) { dayDir.current = date > prevDate.current ? 'day-next' : 'day-prev'; prevDate.current = date; }
   const [page, setPage] = useState(0);
   const pagesRef = useRef(null);
   const touch = useRef(null);
@@ -53,7 +57,7 @@ export function FoodLog({ date }) {
   // the hour shown just under the header when the day opens
   const topH = Math.max(0, list.length ? Math.min(firstH - 1, date === t ? nowH - 1 : 23) : date === t ? Math.min(nowH - 2, 7) : 7);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     // bring the first entry (or the current hour) into view
     const el = scrollRef.current;
     if (!el) return;
@@ -96,7 +100,7 @@ export function FoodLog({ date }) {
       <div class="dots" style="padding-top:11px"><i class=${cls(page === 0 && 'on')}></i><i class=${cls(page === 1 && 'on')}></i></div>
     </div>
 
-    <div class="timeline" ref=${scrollRef}>
+    <div class=${cls('timeline', dayDir.current)} key=${date} ref=${scrollRef}>
       ${hours.map((h) => {
         const es = byHour.get(h) || [];
         const sum = es.reduce((a, e) => { for (const [k] of TOT) a[k] = (a[k] || 0) + (e.n[k] || 0); return a; }, {});

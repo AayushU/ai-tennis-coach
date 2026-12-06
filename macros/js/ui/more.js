@@ -10,7 +10,7 @@ import { SubBar } from './detail.js';
 import { FoodDetail, FoodEditor, macroLine } from './foodsearch.js';
 import { LogWeight } from './dialogs.js';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 
 const ACTIVITY = ['Mostly Sedentary', 'Lightly Active', 'Moderately Active', 'Very Active'];
 /** Map whatever the import stored onto one of the listed activity levels. */
