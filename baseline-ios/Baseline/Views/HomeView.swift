@@ -128,7 +128,8 @@ struct HomeView: View {
 /// Where the bottom edge of the large rings sits inside the scroll view.
 private struct RingsBottomKey: PreferenceKey {
     static let defaultValue: CGFloat = .infinity
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+    // Views that report nothing contribute the default, so keep the smallest value rather than the last one.
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = min(value, nextValue()) }
 }
 
 extension AppModel {
