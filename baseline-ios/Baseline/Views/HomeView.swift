@@ -47,13 +47,14 @@ struct HomeView: View {
             }
             .coordinateSpace(name: "home")
             .onPreferenceChange(RingsBottomKey.self) { bottom in
-                let away = bottom < 40
+                // Switch as soon as what is left of the large rings fits behind the bar.
+                let away = bottom < 66
                 if away != ringsScrolledAway { ringsScrolledAway = away }
             }
             .background(Theme.background)
             .refreshable { await model.refresh() }
             // Leave room for the compact bar, so the card scrolled to is not hidden beneath it.
-            .scrollsToLaunchAnchor(proxy, model: model, at: UnitPoint(x: 0.5, y: 0.085))
+            .scrollsToLaunchAnchor(proxy, model: model, at: UnitPoint(x: 0.5, y: 0.095))
             }
             .overlay(alignment: .top) {
                 if ringsScrolledAway, let day = model.selected {
@@ -96,7 +97,7 @@ struct HomeView: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Theme.gutter + 8)
-        .padding(.vertical, 12)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity)
         .background(Theme.background)
     }
