@@ -68,6 +68,7 @@ jobs:
             sips -Z 1400 "docs/screenshots/$NAME.png" >/dev/null
           }
           shoot home
+          shoot home-dashboard --anchor=dashboard
           shoot home-stress --anchor=stress
           shoot recovery --screen=recovery
           shoot sleep --screen=sleep

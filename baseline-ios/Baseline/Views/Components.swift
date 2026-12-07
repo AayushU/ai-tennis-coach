@@ -50,6 +50,24 @@ struct ScoreRing: View {
     }
 }
 
+/// A score reduced to a small gauge and its name, for the bar that replaces the large rings on scroll.
+struct CompactRing: View {
+    var title: String
+    var progress: Double
+    var color: Color
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Ring(progress: progress, color: color, lineWidth: 3).frame(width: 26, height: 26)
+            Text(title).font(Theme.label(12)).tracking(1.4).textCase(.uppercase).foregroundStyle(Theme.textPrimary)
+        }
+        .frame(minHeight: 32)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+    }
+}
+
 /// The large gauge at the top of a detail screen.
 struct HeroRing: View {
     var value: String
@@ -222,11 +240,11 @@ extension View {
 
 extension View {
     /// Scrolls to the card named by the `--anchor=` launch argument once there is data on screen.
-    func scrollsToLaunchAnchor(_ proxy: ScrollViewProxy, model: AppModel) -> some View {
+    func scrollsToLaunchAnchor(_ proxy: ScrollViewProxy, model: AppModel, at point: UnitPoint = .top) -> some View {
         task(id: model.days.count) {
             guard let anchor = model.initialAnchor, !model.days.isEmpty else { return }
             try? await Task.sleep(nanoseconds: 700_000_000)
-            proxy.scrollTo(anchor, anchor: .top)
+            proxy.scrollTo(anchor, anchor: point)
         }
     }
 }

@@ -5,6 +5,8 @@ import BaselineKit
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     @State private var path: [Screen] = []
+    /// True once the large rings have scrolled out of view; the compact bar then takes their place.
+    @State private var ringsScrolledAway = false
 
     private let dashboard: [MetricKind] = [.hrv, .restingHR, .steps, .zones13Weekly, .zones45Weekly, .strengthWeekly, .vo2Max, .calories]
 
@@ -22,7 +24,11 @@ struct HomeView: View {
                     }
                     if let day = model.selected {
                         rings(day)
+                            .background(GeometryReader { geo in
+                                Color.clear.preference(key: RingsBottomKey.self, value: geo.frame(in: .named("home")).maxY)
+                            })
                         SectionHeader(title: "My Dashboard")
+                            .id("dashboard")
                         ForEach(dashboard) { kind in
                             MetricRow(reading: model.reading(kind))
                         }
@@ -39,10 +45,22 @@ struct HomeView: View {
                 .padding(.horizontal, Theme.gutter)
                 .padding(.bottom, 24)
             }
+            .coordinateSpace(name: "home")
+            .onPreferenceChange(RingsBottomKey.self) { bottom in
+                let away = bottom < 40
+                if away != ringsScrolledAway { ringsScrolledAway = away }
+            }
             .background(Theme.background)
             .refreshable { await model.refresh() }
-            .scrollsToLaunchAnchor(proxy, model: model)
+            // Leave room for the compact bar, so the card scrolled to is not hidden beneath it.
+            .scrollsToLaunchAnchor(proxy, model: model, at: UnitPoint(x: 0.5, y: 0.085))
             }
+            .overlay(alignment: .top) {
+                if ringsScrolledAway, let day = model.selected {
+                    compactRings(day).transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.18), value: ringsScrolledAway)
             .opaqueStatusBar()
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Screen.self) { screen in
@@ -59,6 +77,28 @@ struct HomeView: View {
                 model.initialScreen = nil
             }
         }
+    }
+
+    /// The three scores as a slim bar that stays at the top while the dashboard scrolls underneath.
+    private func compactRings(_ day: DayScores) -> some View {
+        HStack(spacing: 0) {
+            NavigationLink(value: Screen.sleep) {
+                CompactRing(title: "Sleep", progress: (day.sleepPerformance ?? 0) / 100, color: Theme.sleep)
+            }
+            Spacer(minLength: 8)
+            NavigationLink(value: Screen.recovery) {
+                CompactRing(title: "Recovery", progress: (day.recovery ?? 0) / 100, color: Theme.recovery(day.recovery))
+            }
+            Spacer(minLength: 8)
+            NavigationLink(value: Screen.strain) {
+                CompactRing(title: "Strain", progress: day.strain / 21, color: Theme.strain)
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, Theme.gutter + 8)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+        .background(Theme.background)
     }
 
     private func rings(_ day: DayScores) -> some View {
@@ -82,6 +122,12 @@ struct HomeView: View {
         .buttonStyle(.plain)
         .padding(.vertical, 8)
     }
+}
+
+/// Where the bottom edge of the large rings sits inside the scroll view.
+private struct RingsBottomKey: PreferenceKey {
+    static let defaultValue: CGFloat = .infinity
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 extension AppModel {
