@@ -2,6 +2,7 @@ import { html, Icon, useState, openSheet, nav, toast, confirmDialog, wt, toLb, u
 import { state, setWeight, deleteWeight, updateSettings, entriesOn, deleteEntry, isPartial, setPartial } from '../lib/store.js';
 import { today, addDays, fmtWeekdayMonthDay } from '../lib/dates.js';
 import { copyDay } from './foodlog.js';
+import { noteDeleted } from '../lib/healthsync.js';
 
 export function LogWeight({ close, date: d0 }) {
   const [date, setDate] = useState(d0 || today());
@@ -16,8 +17,9 @@ export function LogWeight({ close, date: d0 }) {
     <input class="bignum" type="text" inputmode="decimal" placeholder="0.0" value=${shown} autofocus onInput=${(e) => { setTouched(true); setVal(e.target.value); }} />
     <div class="muted" style="text-align:center;margin-top:-6px">${unitLabel()}</div>
     <label class="field"><span>Date</span><input type="date" value=${date} max=${today()} onInput=${(e) => { if (e.target.value) { setDate(e.target.value); setTouched(false); } }} /></label>
+    ${existing && existing.src === 'ghealth' && html`<div class="hint">Synced from Google Health. Saving a different number here keeps yours; deleting it stops this reading from coming back.</div>`}
     <div class="row2" style="margin-top:16px">
-      ${existing ? html`<button class="btn danger" onClick=${() => { deleteWeight(date); toast('Weigh-in deleted'); close(); }}>Delete</button>` : html`<button class="btn" onClick=${close}>Cancel</button>`}
+      ${existing ? html`<button class="btn danger" onClick=${() => { if (existing.src === 'ghealth') noteDeleted(date, existing.lb); deleteWeight(date); toast('Weigh-in deleted'); close(); }}>Delete</button>` : html`<button class="btn" onClick=${close}>Cancel</button>`}
       <button class="btn primary" disabled=${!ok} onClick=${() => { setWeight(date, toLb(v), { src: 'app' }); toast('Weight saved'); close(); }}>Save</button>
     </div>
   </div>`;

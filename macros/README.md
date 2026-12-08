@@ -13,6 +13,7 @@ own device in the browser's IndexedDB.
   custom foods
 - **Barcode scanner** – camera scanning, photo fallback and typed numbers
 - **Import / backup** – brings in MacroFactor export files; one-file JSON backup and restore
+- **Weight sync** – optional: pulls your daily scale weight from Google Health
 
 ## Running it
 
@@ -55,6 +56,53 @@ publicly; each device gets its data through Import or Restore.
 
 Browsers can evict site data (and deleting the home-screen app removes it). Use More → **Back up** regularly;
 it downloads one JSON file that More → Import data can restore on any device.
+
+## Weight sync from Google Health
+
+Optional. Once connected, the app asks Google Health for your recent weigh-ins every time it is opened or
+brought back to the foreground (at most once a minute while today has no weight yet, every half hour after
+that), so a weight logged in Google Health shows up here the same day without typing it again.
+
+Apple Health cannot be read by a web app — Apple only lets native apps use HealthKit — so Google Health is
+the route this app supports. Weigh-ins have to reach Google Health: logged in its app, or sent there by a
+connected scale or app.
+
+### One-time setup
+
+Google only hands health data to an app registered in a Google Cloud project, so you register this one under
+your own Google account (free; easiest on a computer). More → Settings → Google Health → **How to set this
+up** shows the same steps with copy buttons for the exact values.
+
+1. Open <https://console.cloud.google.com> and pick a project, or create one.
+2. **APIs & Services → Library** → **Google Health API** → **Enable**.
+3. **Google Auth Platform → Audience**: user type **External**, then **Publish app**. While the app stays in
+   "Testing", Google ends the sign-in every 7 days.
+4. **Data Access → Add or remove scopes** → add
+   `https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly`.
+5. **Clients → Create client** → **Web application**, with the app's origin under *Authorized JavaScript
+   origins* (for GitHub Pages `https://<user>.github.io`) and the app's address, ending in a slash, under
+   *Authorized redirect URIs* (`https://<user>.github.io/<repo>/macros/`).
+6. In the app: More → Settings → Google Health. Paste the **Client ID** and **Client secret**, tap
+   **Connect Google Health**, and allow the health-measurements permission. Google's "hasn't verified this
+   app" warning is expected for a personal project (Advanced → Go to …).
+
+Connect in the copy of the app you actually use: the home-screen app and the Safari tab keep separate
+settings. If the sign-in page does not come back to the home-screen app, use *Sign-in did not return to the
+app?* in the same section: copy the sign-in link, sign in from Safari, and paste the code it shows.
+
+### What it does with your data
+
+- The app talks to Google directly from your device (sign-in with the authorization-code flow and PKCE,
+  read-only scope). There is no server in between, and nothing is written to Google Health.
+- The client ID, client secret and sign-in tokens are stored only in the browser's local storage on that
+  device. They are not part of backup files and never belong in this repository.
+- A weight typed into the app, or brought in by an import, is never replaced. A day that was filled from
+  Google Health follows Google if the reading changes there. When a day has several weigh-ins, the first of
+  the day is used. Deleting a synced weigh-in in the app keeps it deleted.
+- Each check asks for the last 30 days (further back after a long gap, up to a year).
+
+The sync was built from Google's published description of the Health API (v4) and is covered by tests
+against simulated responses (`tests/ghealth.test.js`).
 
 ## Food data
 
@@ -107,7 +155,7 @@ node --test            # unit tests (Node 20+), no dependencies to install
 
 - `index.html`, `css/app.css`, `js/main.js` – entry points
 - `js/lib/` – storage (`db.js`, `store.js`), import (`files.js`, `importer.js`), food model and search,
-  online lookups, barcode scanning, algorithms
+  online lookups, barcode scanning, Google Health sync (`ghealth.js`, `healthsync.js`), algorithms
 - `js/ui/` – screens and components (Preact + htm, vendored in `js/vendor/`, no bundler)
 - `sw.js` – offline cache (bump `CACHE` when you want every client to refetch immediately)
 - Append `?now=2026-12-05T13:41:00` to the URL to freeze the clock when testing

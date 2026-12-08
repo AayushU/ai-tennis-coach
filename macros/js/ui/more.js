@@ -9,8 +9,10 @@ import { tokenize } from '../lib/search.js';
 import { SubBar } from './detail.js';
 import { FoodDetail, FoodEditor, macroLine } from './foodsearch.js';
 import { LogWeight } from './dialogs.js';
+import { HealthSection } from './health.js';
+import { forgetHealth } from '../lib/healthsync.js';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 
 const ACTIVITY = ['Mostly Sedentary', 'Lightly Active', 'Moderately Active', 'Very Active'];
 /** Map whatever the import stored onto one of the listed activity levels. */
@@ -53,7 +55,7 @@ export function More() {
     </section>
     <section class="section"><h2 class="h2">App</h2>
       <div class="list">
-        <${Li} icon="settings" title="Settings" sub="Units, profile, check-in day, online lookups" to="/settings" />
+        <${Li} icon="settings" title="Settings" sub="Units, profile, Google Health weight sync, online lookups" to="/settings" />
         <${Li} icon="info" title="About & data sources" onClick=${() => openSheet(About)} />
       </div>
     </section>`;
@@ -79,8 +81,8 @@ export function Settings() {
   const heightIn = p.heightCm ? p.heightCm / 2.54 : 0;
   const metric = s.units === 'kg';
   const erase = async () => {
-    if (!(await confirmDialog({ title: 'Erase everything?', message: 'All log entries, weigh-ins, foods, goals and settings on this device will be deleted. This cannot be undone. Make a backup first if you might want it back.', ok: 'Erase all data', danger: true }))) return;
-    await wipeAll(); toast('All data erased'); nav('/dashboard', { replace: true });
+    if (!(await confirmDialog({ title: 'Erase everything?', message: 'All log entries, weigh-ins, foods, goals and settings on this device will be deleted, along with the Google Health connection. This cannot be undone. Make a backup first if you might want it back.', ok: 'Erase all data', danger: true }))) return;
+    forgetHealth(); await wipeAll(); toast('All data erased'); nav('/dashboard', { replace: true });
   };
   return html`
     <${SubBar} title="Settings" />
@@ -109,6 +111,7 @@ export function Settings() {
         ${[0, 1, 2, 3, 4, 5, 6].map((i) => html`<option value=${i}>${WEEKDAYS[(i + 1) % 7]}</option>`)}</select></label>
         <div class="hint">On this day the app proposes new calorie and macro targets from your latest expenditure estimate.</div></div>
     </section>
+    <${HealthSection} />
     <section class="section"><h2 class="h2">Online food lookups</h2>
       <div class="note">
         <div class="seg" style="margin:0">${[[true, 'On'], [false, 'Off']].map(([v, l]) => html`<button class=${cls(s.onlineSearch === v && 'on')} onClick=${() => updateSettings({ onlineSearch: v })}>${l}</button>`)}</div>
@@ -224,7 +227,7 @@ export function WeightHistory() {
         <button class="pillbtn" onClick=${() => nav('/weight-trend')}><${Icon} name="show_chart" size=${17} />Trend chart</button></div>
       ${list.slice(0, limit).map((w) => { const mk = monthKey(w.date); const head = mk !== last ? html`<div class="month-h">${fmtMonthYear(mk)}</div>` : null; last = mk; const tv = trend.map.get(w.date);
         return html`${head}<div class="rows" style="border-radius:0;margin-top:-1px"><button class="rowi" onClick=${() => openSheet(LogWeight, { date: w.date })}>
-          <span><b>${fmtWt(w.lb)} ${unitLabel()}</b><small>${fmtWeekdayMonthDay(w.date)}</small></span><span class="delta">${tv != null ? `${fmtWt(tv)} trend` : ''}</span></button></div>`; })}
+          <span><b>${fmtWt(w.lb)} ${unitLabel()}${w.src === 'ghealth' && html`<span class="tag">Google Health</span>`}</b><small>${fmtWeekdayMonthDay(w.date)}</small></span><span class="delta">${tv != null ? `${fmtWt(tv)} trend` : ''}</span></button></div>`; })}
       ${list.length > limit && html`<button class="btn block-btn" onClick=${() => setLimit(limit + 180)}>Show more</button>`}
       ${!list.length && html`<div class="note" style="margin-top:14px">No weigh-ins yet.</div>`}
     </section>`;
