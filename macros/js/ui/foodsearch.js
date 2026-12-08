@@ -1,8 +1,8 @@
 // Food search, barcode scanner, food detail / entry editor, quick add and custom food editor.
 
-import { html, Icon, useStore, useState, useEffect, useRef, useMemo, openSheet, closeAllSheets, toast, r0, cls, confirmDialog, nav } from './h.js';
-import { state, addEntries, updateEntry, deleteEntry, saveFood, deleteFood, touchFood, foodByBarcode } from '../lib/store.js';
-import { today, nowTime, parse, fmtWeekdayMonthDay } from '../lib/dates.js';
+import { html, Icon, useStore, useState, useEffect, useLayoutEffect, useRef, useMemo, openSheet, closeAllSheets, toast, r0, cls, confirmDialog, nav } from './h.js';
+import { state, addEntries, updateEntry, deleteEntry, saveFood, deleteFood, touchFood, foodByBarcode, totalsOn, targetsOn } from '../lib/store.js';
+import { today, nowTime, parse, fmtWeekdayMonthDay, fmtHour } from '../lib/dates.js';
 import { NUTRIENTS, NUTRIENT, GROUPS, scale, tidy, kcalFromMacros } from '../lib/nutrients.js';
 import { foodIcon, makeEntry, nutrientsFor, displayName, fmtQty, servingText, uid, hashStr, nameKey, foodFromServing, OZ } from '../lib/foodmodel.js';
 import { searchLibrary, searchCommon, ensureUsda, recentFoods, frequentFoods, searchSuggestions } from '../lib/search.js';
@@ -13,7 +13,45 @@ import { LogWeight } from './dialogs.js';
 const Flame = ({ size = 12 }) => html`<${Icon} name="local_fire_department" fill size=${size} style="display:inline-block;vertical-align:-2px" />`;
 const SOURCE_TAG = { usda: 'USDA', off: 'Open Food Facts', fdc: 'USDA Branded', custom: 'Custom', recipe: 'Recipe' };
 
-export function openSearch(ctx = {}) { openSheet(Search, { ctx: { date: today(), ...ctx } }, { full: true }); }
+// Phones only raise the keyboard for a focus() made during the tap itself, and the search field does not exist
+// yet at that moment. So the tap focuses a stand-in field straight away; the real one takes the focus over as
+// soon as it is on screen, and the keyboard stays up throughout.
+let primer = null;
+function dropPrimer() { if (primer) { primer.remove(); primer = null; } }
+function primeKeyboard() {
+  dropPrimer();
+  const el = document.createElement('input');
+  el.type = 'search'; el.tabIndex = -1;
+  for (const [k, v] of [['aria-hidden', 'true'], ['enterkeyhint', 'search'], ['autocomplete', 'off'], ['autocorrect', 'off'], ['spellcheck', 'false']]) el.setAttribute(k, v);
+  el.style.cssText = 'position:fixed;top:38%;left:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px;pointer-events:none';
+  document.body.appendChild(el);
+  try { el.focus({ preventScroll: true }); } catch { el.focus(); }
+  primer = el;
+  setTimeout(() => { if (primer === el) dropPrimer(); }, 2000);
+}
+
+export function openSearch(ctx = {}) { primeKeyboard(); openSheet(Search, { ctx: { date: today(), ...ctx } }, { full: true }); }
+
+/**
+ * Keep a full-screen sheet inside the part of the screen the keyboard leaves free, so whatever sits at its
+ * bottom edge (the search field) rests on top of the keyboard instead of underneath it.
+ */
+function useFitAboveKeyboard(ref) {
+  useLayoutEffect(() => {
+    const sheet = ref.current && ref.current.closest('.sheet');
+    const vv = window.visualViewport;
+    if (!sheet || !vv) return undefined;
+    const fit = () => {
+      sheet.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+      sheet.style.setProperty('--vvt', `${Math.max(0, Math.round(vv.offsetTop))}px`);
+      sheet.classList.toggle('kb-open', document.documentElement.clientHeight - vv.height > 120);
+    };
+    sheet.classList.add('fit-vv');
+    fit();
+    vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
+    return () => { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); };
+  }, []);
+}
 export function openScanner(ctx = {}) { openSheet(Scanner, { ctx: { date: today(), ...ctx } }, { full: true }); }
 
 function logFood(food, idx, qty, ctx) {
@@ -54,7 +92,18 @@ function Search({ close, ctx }) {
   const [online, setOnline] = useState({ q: '', list: [], loading: false, error: null });
   const inputRef = useRef(null);
   const seq = useRef(0);
-  useEffect(() => { ensureUsda().then(setUsda); const t = setTimeout(() => inputRef.current && inputRef.current.focus(), 60); return () => clearTimeout(t); }, []);
+  useFitAboveKeyboard(inputRef);
+  // Take the focus (and with it the keyboard) as soon as the field exists.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (el) { try { el.focus({ preventScroll: true }); } catch { el.focus(); } }
+    dropPrimer();
+    return dropPrimer;
+  }, []);
+  useEffect(() => { ensureUsda().then(setUsda); }, []);
+  const hour = Number(String(ctx.time || nowTime()).slice(0, 2)) || 0;
+  const eaten = r0(totalsOn(ctx.date).n.kcal || 0);
+  const goal = targetsOn(ctx.date);
 
   const query = q.trim();
   const runOnline = (text) => {
@@ -85,15 +134,12 @@ function Search({ close, ctx }) {
 
   return html`
     <div class="search-top">
-      <div class="search-input">
-        <button onClick=${close} aria-label="Back" style="width:30px"><${Icon} name="arrow_back_ios_new" size=${20} /></button>
-        <div class="box">
-          <${Icon} name="search" size=${20} />
-          <input ref=${inputRef} type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Search for a food" value=${q}
-            onInput=${(e) => setQ(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter' && query.length >= 2) { runOnline(query); e.target.blur(); } }} />
-          ${q && html`<button onClick=${() => { setQ(''); inputRef.current.focus(); }} aria-label="Clear"><${Icon} name="close" size=${18} /></button>`}
-        </div>
-        <button onClick=${() => { close(); openScanner(ctx); }} aria-label="Scan a barcode"><${Icon} name="barcode_scanner" size=${24} /></button>
+      <div class="search-head">
+        <button class="chipbtn round" onClick=${close} aria-label="Close"><${Icon} name="close" size=${20} /></button>
+        <span class="chipbtn">${fmtHour(hour)}</span>
+        <span class="chipbtn kcal">${eaten.toLocaleString()}${goal && goal.calories ? ` / ${r0(goal.calories).toLocaleString()}` : ' kcal'}</span>
+        <span class="grow"></span>
+        <button class="chipbtn round" onClick=${() => { close(); openScanner(ctx); }} aria-label="Scan a barcode"><${Icon} name="barcode_scanner" size=${22} /></button>
       </div>
       <div class="search-tabs">${TABS.map(([id, label]) => html`<button class=${cls(tab === id && 'on')} onClick=${() => setTab(id)}>${label}</button>`)}</div>
     </div>
@@ -123,6 +169,16 @@ function Search({ close, ctx }) {
       <div class="menu">
         <button onClick=${() => openSheet(QuickAdd, { ctx, onDone: done })}><span class="mi"><${Icon} name="bolt" size=${20} /></span><span>Quick add<small>Enter calories and macros directly</small></span></button>
         <button onClick=${() => openSheet(FoodEditor, { initial: query ? { name: query } : null, ctx })}><span class="mi"><${Icon} name="edit" size=${20} /></span><span>Create a custom food<small>Save a food with its own nutrition label</small></span></button>
+      </div>
+    </div>
+    <div class="search-bar">
+      <div class="search-input">
+        <div class="box">
+          <${Icon} name="search" size=${20} />
+          <input ref=${inputRef} type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Search for a food" value=${q}
+            onInput=${(e) => setQ(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter' && query.length >= 2) { runOnline(query); e.target.blur(); } }} />
+          ${q && html`<button onClick=${() => { setQ(''); inputRef.current.focus(); }} aria-label="Clear"><${Icon} name="close" size=${18} /></button>`}
+        </div>
       </div>
     </div>`;
 }
