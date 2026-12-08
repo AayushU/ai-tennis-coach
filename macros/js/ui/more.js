@@ -9,10 +9,10 @@ import { tokenize } from '../lib/search.js';
 import { SubBar } from './detail.js';
 import { FoodDetail, FoodEditor, macroLine } from './foodsearch.js';
 import { LogWeight } from './dialogs.js';
-import { HealthSection } from './health.js';
-import { forgetHealth } from '../lib/healthsync.js';
+import { forgetHealth, isConnected, syncNow } from '../lib/healthsync.js';
+import { HealthSection, syncMessage } from './health.js';
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 
 const ACTIVITY = ['Mostly Sedentary', 'Lightly Active', 'Moderately Active', 'Very Active'];
 /** Map whatever the import stored onto one of the listed activity levels. */
@@ -217,14 +217,26 @@ export function FoodLibrary() {
 export function WeightHistory() {
   useStore();
   const [limit, setLimit] = useState(90);
+  const [syncing, setSyncing] = useState(false);
+  const sync = async () => {
+    setSyncing(true);
+    try { toast(syncMessage(await syncNow()), 3200); } catch (e) {
+      toast(e && e.message ? e.message : 'Sync failed', 4500);
+      if (!isConnected()) nav('/settings');
+    }
+    setSyncing(false);
+  };
   const list = sortedWeights().slice().reverse();
   const trend = trendSeries();
   let last = null;
   return html`
     <${SubBar} title="Weigh-ins" />
     <section class="section" style="padding-top:12px">
-      <div class="pills" style="border:0;margin:0"><button class="pillbtn" onClick=${() => openSheet(LogWeight, {})}><${Icon} name="add" size=${17} />Log weight</button>
-        <button class="pillbtn" onClick=${() => nav('/weight-trend')}><${Icon} name="show_chart" size=${17} />Trend chart</button></div>
+      <div class="pills" style="border:0;margin:0;padding-right:0;flex-wrap:wrap;overflow:visible"><button class="pillbtn" onClick=${() => openSheet(LogWeight, {})}><${Icon} name="add" size=${17} />Log weight</button>
+        <button class="pillbtn" onClick=${() => nav('/weight-trend')}><${Icon} name="show_chart" size=${17} />Trend chart</button>
+        ${isConnected()
+          ? html`<button class="pillbtn" disabled=${syncing} onClick=${sync}><${Icon} name="refresh" size=${17} />${syncing ? 'Syncing…' : 'Sync Google Health'}</button>`
+          : html`<button class="pillbtn" onClick=${() => nav('/settings')}><${Icon} name="settings" size=${17} />Connect Google Health</button>`}</div>
       ${list.slice(0, limit).map((w) => { const mk = monthKey(w.date); const head = mk !== last ? html`<div class="month-h">${fmtMonthYear(mk)}</div>` : null; last = mk; const tv = trend.map.get(w.date);
         return html`${head}<div class="rows" style="border-radius:0;margin-top:-1px"><button class="rowi" onClick=${() => openSheet(LogWeight, { date: w.date })}>
           <span><b>${fmtWt(w.lb)} ${unitLabel()}${w.src === 'ghealth' && html`<span class="tag">Google Health</span>`}</b><small>${fmtWeekdayMonthDay(w.date)}</small></span><span class="delta">${tv != null ? `${fmtWt(tv)} trend` : ''}</span></button></div>`; })}

@@ -101,6 +101,15 @@ function Search({ close, ctx }) {
     return dropPrimer;
   }, []);
   useEffect(() => { ensureUsda().then(setUsda); }, []);
+  // Dragging the list puts the keyboard away, so the results get the whole screen and the field drops to the foot.
+  // A small threshold keeps an unsteady tap on a row from counting as a drag.
+  const dragY = useRef(null);
+  const onListTouchStart = (e) => { dragY.current = e.touches[0] ? e.touches[0].clientY : null; };
+  const onListTouchMove = (e) => {
+    if (dragY.current == null || !e.touches[0] || Math.abs(e.touches[0].clientY - dragY.current) < 10) return;
+    dragY.current = null;
+    if (document.activeElement === inputRef.current) inputRef.current.blur();
+  };
   const hour = Number(String(ctx.time || nowTime()).slice(0, 2)) || 0;
   const eaten = r0(totalsOn(ctx.date).n.kcal || 0);
   const goal = targetsOn(ctx.date);
@@ -143,7 +152,7 @@ function Search({ close, ctx }) {
       </div>
       <div class="search-tabs">${TABS.map(([id, label]) => html`<button class=${cls(tab === id && 'on')} onClick=${() => setTab(id)}>${label}</button>`)}</div>
     </div>
-    <div class="search-body">
+    <div class="search-body" onTouchStart=${onListTouchStart} onTouchMove=${onListTouchMove}>
       ${ctx.date !== today() && html`<div class="hint">Logging to ${fmtWeekdayMonthDay(ctx.date)}</div>`}
       ${showLib && html`
         <div class="grp"><span>${query ? 'Your foods' : tab === 'frequent' ? 'Most logged' : tab === 'custom' ? 'Custom foods & recipes' : 'Recent'}</span><span>${lib.length || ''}</span></div>
