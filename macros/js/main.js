@@ -3,10 +3,18 @@ import { App } from './ui/app.js';
 import { load } from './lib/store.js';
 import { requestPersistence } from './lib/db.js';
 import { setNow } from './lib/dates.js';
+import { parseReturn, cleanSearch } from './lib/ghealth.js';
+import { startAutoSync } from './lib/healthsync.js';
+import { handleAuthReturn, syncMessage } from './ui/health.js';
+import { toast } from './ui/h.js';
 
 // Test hook: ?now=2026-12-05T13:41 pins the clock (used for reproducible screenshots).
 const qNow = new URLSearchParams(location.search).get('now');
 if (qNow) { const t = Date.parse(qNow); if (Number.isFinite(t)) setNow(t); }
+
+// Coming back from Google sign-in: take the answer out of the address bar straight away, so a reload cannot replay it.
+const authReturn = parseReturn(location.search);
+if (authReturn) history.replaceState(null, '', location.pathname + cleanSearch(location.search) + location.hash);
 
 async function boot() {
   const root = document.getElementById('app');
@@ -25,6 +33,12 @@ async function boot() {
   document.addEventListener('touchstart', () => {}, { passive: true });
   render(html`<${App} />`, root);
   requestPersistence();
+  // Weight sync: finish a sign-in if one just came back, then check Google Health now and whenever the app returns to view.
+  if (authReturn) await handleAuthReturn(authReturn);
+  startAutoSync((r) => {
+    if (r.error) { if (r.error.kind === 'auth') toast('Google Health needs reconnecting — see Settings', 4500); return; }
+    if (r.added.length) toast(syncMessage(r), 3200);
+  });
   // Offline cache: on by default when served over HTTPS; add ?sw to the URL to try it on localhost.
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw'))) {
     navigator.serviceWorker.register('sw.js').catch(() => {});

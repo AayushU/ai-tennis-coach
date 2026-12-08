@@ -276,6 +276,13 @@ export function setWeight(date, lb, extra = {}) {
   state.weights.set(date, w); markDirty(date); db.put('weights', w); changed();
 }
 export function deleteWeight(date) { state.weights.delete(date); markDirty(date); db.del('weights', date); changed(); }
+/** Write several weigh-ins at once (health sync): one save, one re-render. Each item is {date, lb, ...extra}. */
+export function setWeights(list) {
+  if (!list.length) return;
+  const rows = list.map((w) => ({ ...w, lb: Math.round(w.lb * 100) / 100 }));
+  for (const w of rows) { state.weights.set(w.date, w); markDirty(w.date); }
+  db.bulkPut('weights', rows); changed();
+}
 
 export function saveFood(food, { silent = false } = {}) {
   state.foods.set(food.id, food); db.put('foods', food);

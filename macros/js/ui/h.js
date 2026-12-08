@@ -67,7 +67,8 @@ window.addEventListener('hashchange', () => {
 });
 export function useRoute() {
   const [p, setP] = useState(currentPath());
-  useEffect(() => { routeSubs.add(setP); return () => routeSubs.delete(setP); }, []);
+  // Catch up on mount: a navigation made between the first render and this effect would otherwise be missed.
+  useEffect(() => { routeSubs.add(setP); setP(currentPath()); return () => routeSubs.delete(setP); }, []);
   return p;
 }
 
@@ -133,7 +134,7 @@ function SheetGrab({ close }) {
 
 export function SheetHost() {
   const [list, setList] = useState(sheets);
-  useEffect(() => { sheetSubs.add(setList); return () => sheetSubs.delete(setList); }, []);
+  useEffect(() => { sheetSubs.add(setList); setList(sheets); return () => sheetSubs.delete(setList); }, []);
   const open = list.filter((s) => !s.closing).length;
   useEffect(() => { document.body.classList.toggle('sheet-open', open > 0); }, [open]);
   return html`${list.map((s) => html`
