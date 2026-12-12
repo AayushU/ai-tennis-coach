@@ -157,7 +157,8 @@ node --test            # unit tests (Node 20+), no dependencies to install
 - `js/lib/` – storage (`db.js`, `store.js`), import (`files.js`, `importer.js`), food model and search,
   online lookups, barcode scanning, Google Health sync (`ghealth.js`, `healthsync.js`), algorithms
 - `js/ui/` – screens and components (Preact + htm, vendored in `js/vendor/`, no bundler)
-- `sw.js` – offline cache (bump `CACHE` when you want every client to refetch immediately)
+- `sw.js` – offline cache. Bump `CACHE` (and `APP_VERSION` in `js/lib/version.js`) with each release: installed copies then
+  download the new version and reload themselves once it is ready. More → **Check for updates** does the same on demand.
 - Append `?now=2026-12-05T13:41:00` to the URL to freeze the clock when testing
 
 Third-party code and assets shipped in this folder: Preact and htm (MIT / Apache-2.0), `barcode-detector`

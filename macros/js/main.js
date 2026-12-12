@@ -7,6 +7,7 @@ import { parseReturn, cleanSearch } from './lib/ghealth.js';
 import { startAutoSync } from './lib/healthsync.js';
 import { handleAuthReturn, syncMessage } from './ui/health.js';
 import { toast } from './ui/h.js';
+import { startUpdates } from './lib/update.js';
 
 // Test hook: ?now=2026-12-05T13:41 pins the clock (used for reproducible screenshots).
 const qNow = new URLSearchParams(location.search).get('now');
@@ -40,8 +41,6 @@ async function boot() {
     if (r.added.length) toast(syncMessage(r), 3200);
   });
   // Offline cache: on by default when served over HTTPS; add ?sw to the URL to try it on localhost.
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw'))) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
-  }
+  startUpdates();
 }
 boot();

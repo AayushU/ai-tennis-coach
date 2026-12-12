@@ -111,16 +111,62 @@ async function run() {
     for (const d of plan.unskip) delete skip[d];
     for (const d of Object.keys(skip)) if (d < since) delete skip[d];
     const latest = incoming.length ? incoming[incoming.length - 1] : null;
-    save({ lastSync: Date.now(), lastSyncDay: t, lastError: null, lastErrorKind: null, lastAdded: plan.set.length, lastSeen: incoming.length, latest: latest && { date: latest.date, lb: latest.lb }, skip });
+    const sources = {};
+    for (const p of points) { const k = (p && p.dataSource && p.dataSource.platform) || 'unknown'; sources[k] = (sources[k] || 0) + 1; }
+    const diag = {
+      since, readings: points.length, days: incoming.length, firstDay: incoming.length ? incoming[0].date : null, lastDay: latest ? latest.date : null,
+      added: plan.set.length, kept: incoming.filter((w) => { const cur = state.weights.get(w.date); return cur && cur.src !== 'ghealth'; }).length, sources,
+    };
+    save({ diag, lastSync: Date.now(), lastSyncDay: t, lastError: null, lastErrorKind: null, lastAdded: plan.set.length, lastSeen: incoming.length, latest: latest && { date: latest.date, lb: latest.lb }, skip });
     return { added: plan.set, seen: incoming.length, latest };
   } catch (e) {
     const kind = e.kind || 'api';
     const msg = e && e.message ? e.message : String(e);
     // A sign-in Google no longer honours cannot be repaired silently: drop it so Settings offers Connect again.
-    if (kind === 'auth') save({ refreshToken: null, accessToken: null, expiresAt: 0, lastError: msg, lastErrorKind: kind });
-    else save({ lastError: msg, lastErrorKind: kind });
+    const diag = { error: msg, kind, status: e.status || 0 };
+    if (kind === 'auth') save({ refreshToken: null, accessToken: null, expiresAt: 0, lastError: msg, lastErrorKind: kind, diag });
+    else save({ lastError: msg, lastErrorKind: kind, diag });
     throw e;
   }
+}
+
+/**
+ * A plain-text account of the connection and the last sync, for working out why weights are not arriving.
+ * It holds no client ID, secret, token or weight values, so it is safe to paste into a message.
+ */
+export function syncDetails(appVersion) {
+  const c = cfg, d = c.diag;
+  const at = (ms) => (ms ? new Date(ms).toLocaleString() : 'never');
+  const yes = (v) => (v ? 'yes' : 'no');
+  const standalone = (typeof matchMedia === 'function' && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  const all = [...state.weights.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+  const last = all[all.length - 1];
+  const srcName = (w) => (w.src === 'ghealth' ? 'Google Health' : w.src === 'app' ? 'typed in Macros' : 'imported');
+  const lines = [
+    `Macros ${appVersion} — Google Health sync details`,
+    `Now: ${new Date().toLocaleString()}`,
+    `Running as: ${standalone ? 'home-screen app' : 'browser tab'}; online: ${yes(navigator.onLine !== false)}`,
+    `Client ID entered: ${yes(c.clientId)}${c.clientId ? ` (${/\.apps\.googleusercontent\.com$/.test(c.clientId) ? 'looks right' : 'does NOT end in .apps.googleusercontent.com'})` : ''}`,
+    `Client secret entered: ${yes(c.clientSecret)}`,
+    `Redirect address: ${redirectUri()}`,
+    `Connected to Google: ${yes(isConnected())}${c.connectedAt ? ` (since ${at(c.connectedAt)})` : ''}`,
+    `Sign-in in progress: ${yes(hasPending())}`,
+    `Last attempt: ${at(c.lastAttempt)}`,
+    `Last successful check: ${at(c.lastSync)}`,
+  ];
+  if (d && d.error) lines.push(`Last result: FAILED — ${d.error} [${d.kind}${d.status ? `, HTTP ${d.status}` : ''}]`);
+  else if (d) {
+    lines.push(`Last result: asked for weigh-ins since ${d.since}; Google returned ${d.readings} reading${d.readings === 1 ? '' : 's'} on ${d.days} day${d.days === 1 ? '' : 's'}${d.days ? ` (${d.firstDay} to ${d.lastDay})` : ''}`);
+    lines.push(`  added or updated: ${d.added}; days left alone because Macros already had a weight: ${d.kept}`);
+    const src = Object.entries(d.sources || {}).map(([k, n]) => `${k} ${n}`).join(', ');
+    if (src) lines.push(`  recorded by: ${src}`);
+  } else lines.push('Last result: no sync has run yet');
+  if (c.lastError && !(d && d.error)) lines.push(`Last error: ${c.lastError}`);
+  lines.push(`Weigh-ins in Macros: ${all.length}${last ? `; latest ${last.date} (${srcName(last)})` : ''}; from Google Health: ${all.filter((w) => w.src === 'ghealth').length}`);
+  lines.push(`Days Google may not re-add (deleted here): ${Object.keys(c.skip || {}).length}`);
+  lines.push(`Offline copy active: ${yes(navigator.serviceWorker && navigator.serviceWorker.controller)}`);
+  lines.push(`Browser: ${navigator.userAgent}`);
+  return lines.join('\n');
 }
 
 let inflight = null;
