@@ -10,9 +10,10 @@ import { SubBar } from './detail.js';
 import { FoodDetail, FoodEditor, macroLine } from './foodsearch.js';
 import { LogWeight } from './dialogs.js';
 import { forgetHealth, isConnected, syncNow } from '../lib/healthsync.js';
+import { APP_VERSION } from '../lib/version.js';
+import { checkForUpdate } from '../lib/update.js';
 import { HealthSection, syncMessage } from './health.js';
 
-const APP_VERSION = '1.2.1';
 
 const ACTIVITY = ['Mostly Sedentary', 'Lightly Active', 'Moderately Active', 'Very Active'];
 /** Map whatever the import stored onto one of the listed activity levels. */
@@ -38,6 +39,12 @@ export function More() {
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     toast('Backup file saved');
   };
+  const update = async () => {
+    toast('Checking for updates…');
+    const r = await checkForUpdate();
+    toast(r === 'updating' ? 'Update found — reloading in a moment' : r === 'current' ? `You have the latest version (${APP_VERSION})`
+      : r === 'offline' ? 'Could not check — you seem to be offline' : 'Updates work in the installed app (HTTPS)', 3500);
+  };
   return html`
     <div class="top"><div class="titlebar"><h1 class="h-title">More</h1></div></div>
     <section class="section"><h2 class="h2">Data</h2>
@@ -56,6 +63,7 @@ export function More() {
     <section class="section"><h2 class="h2">App</h2>
       <div class="list">
         <${Li} icon="settings" title="Settings" sub="Units, profile, Google Health weight sync, online lookups" to="/settings" />
+        <${Li} icon="refresh" title="Check for updates" sub=${`Version ${APP_VERSION}`} onClick=${update} />
         <${Li} icon="info" title="About & data sources" onClick=${() => openSheet(About)} />
       </div>
     </section>`;

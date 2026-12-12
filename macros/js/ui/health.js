@@ -3,7 +3,8 @@
 import { html, Icon, useState, useEffect, nav, openSheet, toast, confirmDialog, fmtWt, unitLabel } from './h.js';
 import { today, fmtMonthDay } from '../lib/dates.js';
 import { SCOPE, codeFromPaste } from '../lib/ghealth.js';
-import { health, isConnected, isSyncing, onHealth, setClient, prepareAuth, completeAuth, disconnect, syncNow, redirectUri } from '../lib/healthsync.js';
+import { health, isConnected, isSyncing, onHealth, setClient, prepareAuth, completeAuth, disconnect, syncNow, redirectUri, syncDetails } from '../lib/healthsync.js';
+import { APP_VERSION } from '../lib/version.js';
 
 function useHealth() {
   const [, set] = useState(0);
@@ -84,6 +85,7 @@ export function HealthSection() {
           <button class="btn" onClick=${drop}>Disconnect</button>
           <button class="btn primary" disabled=${isSyncing()} onClick=${sync}>Sync now</button>
         </div>
+        <button class="btn block-btn" onClick=${() => openSheet(SyncDetails)}>Sync details</button>
         <div class="hint">Checked whenever you open the app or come back to it. A weight typed into Macros is never replaced; when a day has several weigh-ins the first of the day is used.</div>
       </div></section>`;
   }
@@ -96,6 +98,7 @@ export function HealthSection() {
       <div class="hint">Both come from your own Google Cloud project (a one-time setup). They are kept only on this device and are not written to backup files.</div>
       <button class="btn primary block-btn" disabled=${!id.trim()} onClick=${connect}>Connect Google Health</button>
       <button class="btn block-btn" onClick=${() => openSheet(SetupGuide)}>How to set this up</button>
+      <button class="btn block-btn" onClick=${() => openSheet(SyncDetails)}>Sync details</button>
       ${url && html`<details class="hs-more"><summary>Sign-in did not return to the app?</summary>
         <div class="hint">Copy the sign-in link, open it in Safari or Chrome and sign in there. The page you end on shows a code: paste it here.</div>
         <button class="btn block-btn" onClick=${() => copyText(url, 'Sign-in link')}>Copy sign-in link</button>
@@ -103,6 +106,18 @@ export function HealthSection() {
         <button class="btn primary block-btn" disabled=${busy || !code.trim()} onClick=${finish}>${busy ? 'Connecting…' : 'Finish connecting'}</button>
       </details>`}
     </div></section>`;
+}
+
+/** What the app knows about the connection and its last sync — for troubleshooting. Contains no credentials. */
+function SyncDetails({ close }) {
+  useHealth();
+  const text = syncDetails(APP_VERSION);
+  return html`<div>
+    <div class="sheet-head"><h2>Sync details</h2><button class="iconbtn" onClick=${close} aria-label="Close"><${Icon} name="close" size=${20} /></button></div>
+    <p class="hint">Where the weight sync stands right now. No passwords, keys or weight values are in here, so it is safe to copy or screenshot.</p>
+    <pre class="hs-diag">${text}</pre>
+    <button class="btn primary block-btn" onClick=${() => copyText(text, 'Sync details')}>Copy</button>
+  </div>`;
 }
 
 function CopyLine({ label, value }) {
