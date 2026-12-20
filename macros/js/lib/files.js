@@ -185,3 +185,17 @@ function parseSheet(xml, shared) {
   }
   return rows;
 }
+
+/**
+ * The day an export file was made, read from the timestamp in its name (…-20301231235959.csv).
+ * Null when the name carries none, or one that is not a real date or lies after `latest` (pass today).
+ */
+export function exportDayFromName(name, latest = null) {
+  const m = String(name || '').match(/(?:^|\D)(20\d\d)(\d\d)(\d\d)\d{6}(?:\D|$)/);
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(y, mo - 1, d, 12);
+  if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return null;
+  const day = `${m[1]}-${m[2]}-${m[3]}`;
+  return latest && day > latest ? null : day;
+}

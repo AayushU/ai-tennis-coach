@@ -4,7 +4,7 @@ import { html, Icon, useStore, useState, useMemo, back, nav, toast, openSheet, r
 import { LineChart, MiniArea, HOLD_COLOR } from './charts.js';
 import { state, trendSeries, expenditureSeries, sortedWeights } from '../lib/store.js';
 import { today, addDays, parse, MONTHS, WD3, fmtRange, fmtWeekdayMonthDay, monthKey, fmtMonthYear, weekStart, lastNDays } from '../lib/dates.js';
-import { weightInfo, expInfo, expStatus, expHoldText } from '../lib/insights.js';
+import { weightInfo, expInfo, expStatus, expHoldText, expResumedText } from '../lib/insights.js';
 import { isConnected, syncNow } from '../lib/healthsync.js';
 import { syncMessage } from './health.js';
 import { LogWeight } from './dialogs.js';
@@ -185,6 +185,7 @@ export function Expenditure() {
   const prevDay = gran === 'D' && dates.length ? exp.map.get(addDays(dates[0], -1)) : null;
   const st = expStatus();
   const hold = expHoldText(st);
+  const resumed = expResumedText(st);
   // A bucket is drawn as a "Holding" square when the estimate did not move on any of its days.
   const held = bks.map((b) => b.dates.length > 0 && b.dates.every((d) => exp.map.has(d) && !!exp.map.get(d).hold));
   const [syncing, setSyncing] = useState(false);
@@ -205,17 +206,23 @@ export function Expenditure() {
       'If you eat 2,000 kcal a day and your trend weight is flat, you are burning about 2,000. If the trend is falling, you are burning more than you eat, by roughly 3,500 kcal per pound lost.',
       'The estimate moves slowly on purpose, so a single odd day does not swing your targets. The shaded flux range shows the uncertainty in the estimate.',
       'It needs both halves to move: at least three fully logged days in a week, and weigh-ins. A day is only settled once there is a weigh-in on or after it; until then the estimate holds (the square markers) and catches up when you next weigh in.',
+      'After a stretch without logged food it holds until three days are logged again, and then moves in small steps at first: it trusts a week more the more of it is logged.',
     ]} />
     ${hold && html`<div class="holdwrap"><div class="holdbox" role="status">
       <h3><svg width="12" height="12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke=${HOLD_COLOR} stroke-width="2" /></svg>${hold.title}</h3>
       <p>${hold.text}</p>
       <div class="pills">
-        ${st.hold === 'weight' && html`<button class="pillbtn" onClick=${() => openSheet(LogWeight, {})}><${Icon} name="add" size=${17} />Log weight</button>`}
-        ${st.hold === 'weight' && (isConnected()
+        ${st.weighInDue && html`<button class="pillbtn" onClick=${() => openSheet(LogWeight, {})}><${Icon} name="add" size=${17} />Log weight</button>`}
+        ${st.weighInDue && (isConnected()
           ? html`<button class="pillbtn" disabled=${syncing} onClick=${sync}><${Icon} name="refresh" size=${17} />${syncing ? 'Syncing…' : 'Sync Google Health'}</button>`
           : html`<button class="pillbtn" onClick=${() => nav('/settings')}><${Icon} name="settings" size=${17} />Connect Google Health</button>`)}
-        ${st.hold === 'food' && html`<button class="pillbtn" onClick=${() => nav('/log')}><${Icon} name="nutrition" size=${17} />Open food log</button>`}
+        ${st.foodShort && html`<button class="pillbtn" onClick=${() => nav('/log')}><${Icon} name="nutrition" size=${17} />Open food log</button>`}
+        ${st.foodShort && st.imported && html`<button class="pillbtn" onClick=${() => nav('/import')}><${Icon} name="upload" size=${17} />Import newer export</button>`}
       </div>
+    </div></div>`}
+    ${resumed && html`<div class="holdwrap"><div class="holdbox calm" role="status">
+      <h3><i class="ringdot" style="color:var(--exp)"></i>${resumed.title}</h3>
+      <p>${resumed.text}</p>
     </div></div>`}
     <div class="detail-top">
       <div class="stats2">
@@ -244,7 +251,7 @@ export function Expenditure() {
       </div>
       <div class="block">
         <${Stat} value=${f0(info.current)} unit="kcal" title="Current Expenditure" text="The latest estimate of your daily energy expenditure based on your weight trend and nutrition data." />
-        <${Stat} value=${hold ? 'Holding' : 'Updating'} unit="" title="Current Strategy" text=${hold ? `${hold.title}. ${st.hold === 'weight' ? 'The estimate is held steady until your next weigh-in, then brought up to date.' : 'The estimate is held steady until enough days are logged.'}` : 'The app is actively analyzing your weight and nutrition data to update your expenditure estimate.'} />
+        <${Stat} value=${hold ? 'Holding' : 'Updating'} unit="" title="Current Strategy" text=${hold ? `${hold.title}. ${st.weighInDue && st.foodShort ? 'The estimate is held steady until it has a weigh-in and enough logged days.' : st.weighInDue ? 'The estimate is held steady until your next weigh-in, then brought up to date.' : 'The estimate is held steady until enough days are logged.'}` : resumed ? `${resumed.title}, after a hold for too few logged days. The app is analyzing your weight and nutrition data again to update your expenditure estimate.` : 'The app is actively analyzing your weight and nutrition data to update your expenditure estimate.'} />
       </div>
       ${byMonth(list.slice(0, limit)).map(([mk, items]) => html`<div class="month-h">${fmtMonthYear(mk)}</div>
         <div class="rows big">${items.map((x) => {
@@ -253,7 +260,7 @@ export function Expenditure() {
           return html`<div class="rowi">
             <span><b>${f0(x.value)} kcal</b><small>${fmtWeekdayMonthDay(x.date)}</small></span>
             ${x.hold
-              ? html`<span class="delta"><i class="holddot"></i>Holding</span>`
+              ? html`<span class="delta"><i class="holddot"></i>${x.hold === 'weight' ? 'Holding · no weigh-in' : `Holding · ${x.logged} of ${st.window} logged`}</span>`
               : html`<span class="delta"><i class="ringdot" style="color:var(--exp)"></i>${d == null ? '' : `${d >= 0 ? '+' : '−'}${Math.abs(d)} kcal`}</span>`}</div>`;
         })}</div>`)}
       ${list.length > limit && html`<button class="btn block-btn" onClick=${() => setLimit(limit + 90)}>Show more</button>`}

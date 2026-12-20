@@ -2,10 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseCsv, toObjects } from '../js/lib/files.js';
+import { parseCsv, toObjects, exportDayFromName } from '../js/lib/files.js';
 import { importFoodLog, importWorkbook, brandMapFromHistory, brandOf } from '../js/lib/importer.js';
 import { foodFromPer100g, foodFromServing, nutrientsFor, gramsFor, makeEntry, foodIcon, nameKey, displayName, servingText } from '../js/lib/foodmodel.js';
-import { parseTime, parseAnyDate, addDays, diffDays, weekStart, lastNDays, fmtRange } from '../js/lib/dates.js';
+import { parseTime, parseAnyDate, addDays, diffDays, weekStart, lastNDays, fmtRange, fmtDayRuns } from '../js/lib/dates.js';
 import { kcalFromMacros, tidy, scale } from '../js/lib/nutrients.js';
 import { parseServingSize } from '../js/lib/online.js';
 import { validBarcode } from '../js/lib/barcode.js';
@@ -21,6 +21,20 @@ test('parseCsv handles quotes, embedded commas, escaped quotes, newlines, CRLF a
   const objs = toObjects(rows);
   assert.equal(objs.length, 2);
   assert.equal(objs[0]['Food Name'], 'Rice, white');
+});
+
+test('exportDayFromName reads the day an export was made from the timestamp in its name', () => {
+  assert.equal(exportDayFromName('MacroFactor-20301231235959.csv'), '2030-12-31');
+  assert.equal(exportDayFromName('1a2b3c4d-MacroFactor-20300105070000.xlsx'), '2030-01-05');
+  assert.equal(exportDayFromName('MacroFactor-20301231235959 (1).csv'), '2030-12-31', 'a copy made by the downloads folder');
+  assert.equal(exportDayFromName('food log.csv'), null);
+  assert.equal(exportDayFromName('MacroFactor-20301331235959.csv'), null, 'month 13 is no date');
+  assert.equal(exportDayFromName('MacroFactor-20300230120000.csv'), null, 'nor is February 30');
+  assert.equal(exportDayFromName('export-2030123123595.csv'), null, 'too few digits for a timestamp');
+  assert.equal(exportDayFromName('export-120301231235959.csv'), null, 'part of a longer number');
+  assert.equal(exportDayFromName('MacroFactor-20301231235959.csv', '2030-12-30'), null, 'a date after today is not trusted');
+  assert.equal(exportDayFromName('MacroFactor-20301231235959.csv', '2030-12-31'), '2030-12-31');
+  assert.equal(exportDayFromName(null), null);
 });
 
 test('date and time parsing accepts the formats found in exports', () => {
@@ -42,6 +56,16 @@ test('date helpers', () => {
   assert.equal(weekStart('2026-12-05'), '2026-11-30'); // weeks start on Monday
   assert.deepEqual(lastNDays('2026-01-02', 3), ['2025-12-31', '2026-01-01', '2026-01-02']);
   assert.match(fmtRange('2026-11-30', '2026-12-05'), /Nov 30/);
+});
+
+test('dates: a list of days is written with consecutive days as ranges', () => {
+  assert.equal(fmtDayRuns(['2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13']), 'Dec 9–13');
+  assert.equal(fmtDayRuns(['2026-12-13', '2026-12-09', '2026-12-11', '2026-12-12', '2026-12-04']), 'Dec 4, Dec 9, Dec 11–13', 'any order in');
+  assert.equal(fmtDayRuns(['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02']), 'Nov 29 – Dec 2', 'across a month end');
+  assert.equal(fmtDayRuns(['2026-12-31', '2027-01-01']), 'Dec 31 – Jan 1', 'across a year end');
+  assert.equal(fmtDayRuns(['2026-12-09']), 'Dec 9');
+  assert.equal(fmtDayRuns(['2026-12-09', '2026-12-09', '2026-12-10']), 'Dec 9–10', 'a day given twice counts once');
+  assert.equal(fmtDayRuns([]), '');
 });
 
 const ROWS = toObjects(parseCsv([

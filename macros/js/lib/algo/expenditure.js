@@ -160,22 +160,26 @@ const dayNumber = (date) => {
  *   from an import may lack `logged`)
  * @param {{today: string, lastWeighIn: (string|null)}} ctx lastWeighIn = date of the
  *   latest weigh-in, null when there is none
- * @returns {{hold: (null|'weight'|'food'), started: boolean, lastWeighIn: (string|null), daysSinceWeighIn: (number|null),
- *   logged: (number|null), needed: number, window: number}} started = the estimate has been
- *   updated at least once (or comes with imported history); logged = logged days among the
- *   `window` days before today (null when unknown); needed = how many it takes
+ * @returns {{hold: (null|'weight'|'food'), weighInDue: boolean, foodShort: boolean, started: boolean,
+ *   lastWeighIn: (string|null), daysSinceWeighIn: (number|null), logged: (number|null), needed: number,
+ *   window: number}} hold = what it is waiting for first; weighInDue and foodShort say which of the
+ *   two inputs are missing (both can be: a weigh-in alone would then not get it moving);
+ *   started = the estimate has been updated at least once (or comes with imported history);
+ *   logged = logged days among the `window` days before today (null when unknown); needed = how
+ *   many it takes
  */
 export function expenditureStatus(series, { today, lastWeighIn = null } = {}) {
   const daysSinceWeighIn = lastWeighIn && today ? dayNumber(today) - dayNumber(lastWeighIn) : null;
   const last = series && series.length ? series[series.length - 1] : null;
   const logged = last && Number.isFinite(last.logged) ? last.logged : null;
-  let hold = null;
-  if (last) {
-    if (daysSinceWeighIn == null || daysSinceWeighIn > WEIGH_IN_GRACE_DAYS) hold = 'weight';
-    else if (logged != null && logged < MIN_LOGGED_DAYS) hold = 'food';
-  }
+  const weighInDue = !!last && (daysSinceWeighIn == null || daysSinceWeighIn > WEIGH_IN_GRACE_DAYS);
+  const foodShort = !!last && logged != null && logged < MIN_LOGGED_DAYS;
+  const hold = weighInDue ? 'weight' : foodShort ? 'food' : null;
   const started = !!series && series.some((p) => !p.hold);
-  return { hold, started, lastWeighIn: lastWeighIn || null, daysSinceWeighIn, logged, needed: MIN_LOGGED_DAYS, window: LOGGED_WINDOW };
+  return {
+    hold, weighInDue, foodShort, started, lastWeighIn: lastWeighIn || null, daysSinceWeighIn, logged,
+    needed: MIN_LOGGED_DAYS, window: LOGGED_WINDOW,
+  };
 }
 
 const ACTIVITY_FACTORS = {

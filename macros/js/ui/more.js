@@ -1,9 +1,9 @@
 // More tab: import, backup, food library, weigh-ins, settings.
 
 import { html, Icon, useStore, useState, useMemo, nav, openSheet, toast, confirmDialog, r0, fmtWt, unitLabel, cls } from './h.js';
-import { state, applyImport, exportBackup, restoreBackup, wipeAll, updateSettings, sortedWeights, trendSeries } from '../lib/store.js';
-import { parseCsv, toObjects, readXlsx } from '../lib/files.js';
-import { today, fmtWeekdayMonthDay, fmtFull, WEEKDAYS, monthKey, fmtMonthYear } from '../lib/dates.js';
+import { state, applyImport, importReach, exportBackup, restoreBackup, wipeAll, updateSettings, sortedWeights, trendSeries } from '../lib/store.js';
+import { parseCsv, toObjects, readXlsx, exportDayFromName } from '../lib/files.js';
+import { today, fmtWeekdayMonthDay, fmtMonthDay, fmtFull, WEEKDAYS, monthKey, fmtMonthYear } from '../lib/dates.js';
 import { foodIcon, displayName, nutrientsFor, servingText } from '../lib/foodmodel.js';
 import { tokenize } from '../lib/search.js';
 import { SubBar } from './detail.js';
@@ -133,20 +133,32 @@ export function Settings() {
     </section>`;
 }
 
+/** A list of days on the import screen that deserve a look; each opens in the food log. */
+function OverlapNote({ days, head, body }) {
+  const n = days.length;
+  return html`<div class="note overlap" style="margin-top:14px">
+    <b>${head(n)}</b><br />${body(n)}
+    <div class="pills">${days.slice(-8).map((d) => html`<button class="pillbtn" onClick=${() => nav('/log/' + d)}>${fmtMonthDay(d)}</button>`)}</div>
+    ${n > 8 && html`<div class="hint">Showing the latest 8; the earliest is ${fmtMonthDay(days[0])}.</div>`}
+  </div>`;
+}
+
 export function ImportScreen() {
   useStore();
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState([]);
   const [err, setErr] = useState('');
+  const [overlap, setOverlap] = useState(null);
+  const reach = importReach();
   const onFiles = async (e) => {
     const files = [...(e.target.files || [])];
     e.target.value = '';
     if (!files.length) return;
-    setBusy(true); setErr(''); setLog([]);
+    setBusy(true); setErr(''); setLog([]); setOverlap(null);
     const lines = [];
     const say = (m) => { lines.push(m); setLog(lines.slice()); };
     try {
-      let csvRows = null, sheets = null;
+      let csvRows = null, sheets = null, exportDay = null;
       for (const f of files) {
         const name = f.name.toLowerCase();
         if (name.endsWith('.json')) {
@@ -158,15 +170,17 @@ export function ImportScreen() {
           const rows = toObjects(parseCsv(await f.text()));
           if (!rows.length || !('Food Name' in rows[0])) throw new Error(`${f.name} does not look like a food-log export (no "Food Name" column).`);
           csvRows = rows; say(`Read ${rows.length.toLocaleString()} food-log rows from ${f.name}.`);
+          exportDay = exportDayFromName(f.name, today());
         } else if (name.endsWith('.xlsx')) {
           sheets = await readXlsx(await f.arrayBuffer());
           say(`Read ${Object.keys(sheets).length} sheets from ${f.name}.`);
         } else throw new Error(`${f.name}: unsupported file type. Choose .xlsx, .csv or a .json backup.`);
       }
       if (csvRows || sheets) {
-        const r = await applyImport({ csvRows, sheets });
-        if (sheets) say(`Imported ${r.weights.toLocaleString()} weigh-ins, ${r.programs} weekly programs and ${r.goals} goals, plus trend-weight and expenditure history.`);
+        const r = await applyImport({ csvRows, sheets, exportDay });
+        if (sheets) say(`Imported ${r.weights.toLocaleString()} weigh-ins, ${r.programs} weekly programs and ${r.goals} goals, plus trend-weight and expenditure history${r.through ? ` up to ${fmtFull(r.through)}` : ''}.`);
         if (csvRows) say(`Imported ${r.entries.toLocaleString()} food-log entries — your library now holds ${r.foods.toLocaleString()} foods.`);
+        setOverlap(r.overlap);
         updateSettings({ onboarded: true });
         say('Done.');
       }
@@ -181,6 +195,11 @@ export function ImportScreen() {
         <br />• <b>All data</b> (an .xlsx workbook): weights, trend, expenditure, programs, goals, profile
         <br />• <b>Granular food log</b> (a .csv): every logged food, which also fills your food library
         <br />Then pick both files below (you can select them together). Importing again replaces the earlier import and keeps anything you logged here.
+        ${reach.latest && html`<br /><br />${reach.book && reach.food && reach.food > reach.book
+          ? html`Your food log is imported up to <b>${fmtFull(reach.food)}</b>, the workbook (weights, trend, expenditure) up to <b>${fmtFull(reach.book)}</b>.`
+          : reach.book && reach.food && reach.food < reach.book
+            ? html`Your workbook is imported up to <b>${fmtFull(reach.book)}</b>, the food log up to <b>${fmtFull(reach.food)}</b>; later days show day totals only.`
+            : html`Your last import reaches <b>${fmtFull(reach.latest)}</b>.`} If you still track in MacroFactor, import a newer export to bring the days since then across.`}
       </div>
       <label class="filepick" style="margin-top:14px">
         ${busy ? html`<i class="spinner"></i> Importing…` : html`<${Icon} name="upload" size=${26} style="margin:0 auto 6px" />Choose export files (.xlsx, .csv) or a backup (.json)`}
@@ -188,6 +207,12 @@ export function ImportScreen() {
       </label>
       ${log.length > 0 && html`<div class="note" style="margin-top:14px">${log.map((l) => html`<div style="padding:2px 0">${l}</div>`)}</div>`}
       ${err && html`<div class="err">${err}</div>`}
+      ${overlap && overlap.doubled.length > 0 && html`<${OverlapNote} days=${overlap.doubled}
+        head=${(n) => `${n === 1 ? '1 day holds' : `${n} days hold`} food from both the export and Macros.`}
+        body=${(n) => `A meal logged in both places is counted twice. Check ${n === 1 ? 'it' : 'them'} and delete what is doubled:`} />`}
+      ${overlap && overlap.masked.length > 0 && html`<${OverlapNote} days=${overlap.masked}
+        head=${(n) => `On ${n === 1 ? '1 day' : `${n} days`} the food you logged in Macros stands in place of the export's day total.`}
+        body=${() => 'If the export has the whole day, delete the entries here and its total is used:'} />`}
       ${log.includes('Done.') && html`<button class="btn primary block-btn" onClick=${() => nav('/dashboard')}>Go to dashboard</button>`}
       <div class="hint" style="margin-top:14px">Files are read on this device only; nothing is uploaded.</div>
     </section>`;

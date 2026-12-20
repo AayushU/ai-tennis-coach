@@ -220,19 +220,24 @@ test('expenditureStatus: a weigh-in today or yesterday is current, older is a ho
   const at = (lastWeighIn, s = series) => expenditureStatus(s, { today: '2030-01-10', lastWeighIn });
   assert.equal(at('2030-01-10').hold, null);
   assert.equal(at('2030-01-09').hold, null);
-  assert.deepEqual(at('2030-01-08'), { hold: 'weight', started: true, lastWeighIn: '2030-01-08', daysSinceWeighIn: 2, logged: 7, needed: 3, window: 7 });
-  assert.deepEqual(at(null), { hold: 'weight', started: true, lastWeighIn: null, daysSinceWeighIn: null, logged: 7, needed: 3, window: 7 });
+  assert.deepEqual(at('2030-01-08'), { hold: 'weight', weighInDue: true, foodShort: false, started: true, lastWeighIn: '2030-01-08', daysSinceWeighIn: 2, logged: 7, needed: 3, window: 7 });
+  assert.deepEqual(at(null), { hold: 'weight', weighInDue: true, foodShort: false, started: true, lastWeighIn: null, daysSinceWeighIn: null, logged: 7, needed: 3, window: 7 });
   // with weigh-ins in place, too few logged days is the reason
   const starved = [pt('2030-01-09', 3), pt('2030-01-10', 2, 'food')];
-  assert.deepEqual([at('2030-01-10', starved).hold, at('2030-01-10', starved).logged], ['food', 2]);
-  // weigh-ins take precedence when both are missing
-  assert.equal(at('2030-01-03', starved).hold, 'weight');
+  const fed = at('2030-01-10', starved);
+  assert.deepEqual([fed.hold, fed.logged, fed.weighInDue, fed.foodShort], ['food', 2, false, true]);
+  // weigh-ins come first when both are missing, and the status says that food is short too:
+  // a weigh-in alone would not get the estimate moving
+  const both = at('2030-01-03', starved);
+  assert.deepEqual([both.hold, both.weighInDue, both.foodShort], ['weight', true, true]);
+  // neither is missing
+  assert.deepEqual([at('2030-01-10').weighInDue, at('2030-01-10').foodShort], [false, false]);
   // never updated yet
   assert.equal(at('2030-01-10', [pt('2030-01-09', 0, 'food'), pt('2030-01-10', 1, 'food')]).started, false);
   // imported points carry neither marker: nothing to report
   assert.equal(at('2030-01-10', [{ date: '2030-01-10', value: 2000 }]).hold, null);
   // no data at all
-  assert.deepEqual(expenditureStatus([], { today: '2030-01-10', lastWeighIn: null }), { hold: null, started: false, lastWeighIn: null, daysSinceWeighIn: null, logged: null, needed: 3, window: 7 });
+  assert.deepEqual(expenditureStatus([], { today: '2030-01-10', lastWeighIn: null }), { hold: null, weighInDue: false, foodShort: false, started: false, lastWeighIn: null, daysSinceWeighIn: null, logged: null, needed: 3, window: 7 });
 });
 
 test('expenditure: requires a starting value', () => {
