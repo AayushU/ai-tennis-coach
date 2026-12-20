@@ -54,7 +54,7 @@ function CheckIn({ close }) {
       <${Row} k="Trend weight change" a=${dW == null ? '–' : `${minus(wt(dW), 1)} ${unitLabel()}`} />
       <${Row} k="Expenditure estimate" a=${`${Math.floor(currentExpenditure() || 0)} kcal${hold ? ' (on hold)' : ''}`} />
     </div>
-    ${hold && html`<div class="hint">${hold.title}. ${est.hold === 'weight' ? 'Weigh in' : 'Log a few more days'} first if you want targets based on an up-to-date estimate.</div>`}
+    ${hold && html`<div class="hint">${hold.title}. ${hold.fix} first if you want targets based on an up-to-date estimate.</div>`}
     ${next ? html`<div class="grp"><span>${manual ? 'Your manual program stays as is' : 'New daily targets'}</span></div>
       <div class="note">
         <${Row} k="Calories" a=${cur ? r0(cur.calories) : '–'} b=${manual ? null : r0(next.calories)} />

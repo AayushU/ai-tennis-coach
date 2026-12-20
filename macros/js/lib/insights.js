@@ -1,42 +1,72 @@
 // View-model helpers shared by the dashboard, strategy and detail screens.
 
-import { state, trendSeries, expenditureSeries, totalsByDate, entriesByDate, activeGoal, currentTrend, expenditureOn, sortedWeights } from './store.js';
-import { addDays, lastNDays, today as todayStr, weekStart, range, fmtMonthDay, fmtWeekdayMonthDay } from './dates.js';
+import { state, trendSeries, expenditureSeries, totalsByDate, entriesByDate, activeGoal, currentTrend, expenditureOn, sortedWeights, isPartial, importReach } from './store.js';
+import { addDays, diffDays, lastNDays, today as todayStr, weekStart, range, fmtMonthDay, fmtWeekdayMonthDay } from './dates.js';
 import { goalProgress, weightInsights, expenditureInsights } from './algo/program.js';
 import { expenditureStatus } from './algo/expenditure.js';
 
 export function weightInfo() { return weightInsights(trendSeries().list, todayStr()); }
 export function expInfo() { return expenditureInsights(expenditureSeries().list, todayStr()); }
-/** Is the expenditure estimate moving, or what is it waiting for? See expenditureStatus(). */
+/**
+ * Is the expenditure estimate moving, or what is it waiting for? expenditureStatus() plus what the
+ * notice needs to be specific: the last day with any food, whether today has food yet, how many of
+ * the days it looks at are marked as partly logged, and whether the history came from an import.
+ */
 export function expStatus() {
   const w = sortedWeights();
-  return expenditureStatus(expenditureSeries().list, { today: todayStr(), lastWeighIn: w.length ? w[w.length - 1].date : null });
+  const t = todayStr();
+  const st = expenditureStatus(expenditureSeries().list, { today: t, lastWeighIn: w.length ? w[w.length - 1].date : null });
+  const totals = totalsByDate();
+  const has = (d) => { const x = totals.get(d); return !!x && x.n.kcal > 0; };
+  let lastFood = null;
+  for (const d of totals.keys()) if (d <= t && has(d) && (!lastFood || d > lastFood)) lastFood = d;
+  const week = range(addDays(t, -st.window), addDays(t, -1));
+  return {
+    ...st, lastFood, daysSinceFood: lastFood ? diffDays(lastFood, t) : null, todayHasFood: has(t),
+    partialDays: week.filter((d) => has(d) && isPartial(d)).length, imported: !!importReach().latest,
+  };
 }
 /**
- * Words for a held estimate: `tag` for the dashboard card, `title` + `text` for the expenditure screen.
- * Returns null while the estimate is updating.
+ * Words for a held estimate: `tag` for the dashboard card, `title` + `text` for the expenditure screen,
+ * `fix` for "… first" in the check-in sheet. Returns null while the estimate is updating.
  */
 export function expHoldText(st = expStatus()) {
   if (!st.hold) return null;
   const how = 'The estimate compares what you eat with how your weight trend moves';
+  const n = st.logged ?? 0;
+  const need = `It needs at least ${st.needed} of the ${st.window} days before today fully logged; right now ${n === 1 ? '1 is' : `${n} are`}.`;
+  const notes = `${st.todayHasFood ? ' Today counts once the day is over.' : ''}${st.partialDays ? ' Days marked as partly logged are left out.' : ''}`;
+  const way = st.imported ? 'Log your food here, or import a newer export if you track it in another app.' : 'Log your food here to get it moving.';
   if (st.hold === 'weight') {
     if (!st.lastWeighIn) {
-      return { tag: 'Needs a weigh-in', title: 'Waiting for a weigh-in', text: `${how}. It starts moving once you have weighed in on two different days.` };
+      return { tag: 'Needs a weigh-in', title: 'Waiting for a weigh-in', fix: 'Weigh in', text: `${how}. It starts moving once you have weighed in on two different days.` };
     }
     if (!st.started) {
-      return { tag: 'Needs a weigh-in', title: 'Waiting for a weigh-in', text: `${how}. Your latest weigh-in was on ${fmtWeekdayMonthDay(st.lastWeighIn)}; it picks up with your next one.` };
+      return { tag: 'Needs a weigh-in', title: 'Waiting for a weigh-in', fix: 'Weigh in', text: `${how}. Your latest weigh-in was on ${fmtWeekdayMonthDay(st.lastWeighIn)}; it picks up with your next one.` };
+    }
+    if (st.foodShort) {
+      return {
+        tag: 'On hold · weight + food',
+        title: 'On hold: needs a weigh-in and logged food',
+        fix: 'Weigh in and log food',
+        text: `${how}, so it needs both. Your latest weigh-in was on ${fmtMonthDay(st.lastWeighIn)}, and of the ${st.window} days before today ${n === 0 ? 'none are' : n === 1 ? 'only 1 is' : `only ${n} are`} fully logged (it needs ${st.needed}).${notes} A weigh-in alone will not get it moving: ${st.imported ? 'log your food here as well, or import a newer export if you track it in another app.' : 'log your food here as well.'}`,
+      };
     }
     return {
       tag: 'On hold · weigh in',
       title: `On hold: no weigh-in since ${fmtMonthDay(st.lastWeighIn)}`,
+      fix: 'Weigh in',
       text: `${how}, so without weigh-ins it has nothing to go on. Your next weigh-in brings it up to date, counting everything you logged in between.`,
     };
   }
-  const n = st.logged ?? 0;
+  if (!st.started) {
+    return { tag: `Needs ${st.needed} logged days`, title: 'Getting started', fix: 'Log a few more days', text: `${how}. ${need}${notes}` };
+  }
   return {
-    tag: st.started ? 'On hold · log food' : `Needs ${st.needed} logged days`,
-    title: st.started ? 'On hold: not enough food logged' : 'Getting started',
-    text: `${how}. It needs at least ${st.needed} of the ${st.window} days before today fully logged; right now ${n === 1 ? '1 is' : `${n} are`}. Today counts from tomorrow, and partly logged days are left out.`,
+    tag: 'On hold · log food',
+    title: st.lastFood == null ? 'On hold: no food logged' : st.daysSinceFood >= 2 ? `On hold: no food logged since ${fmtMonthDay(st.lastFood)}` : 'On hold: not enough food logged',
+    fix: 'Log a few more days',
+    text: `Your weigh-ins are up to date, but on their own they cannot move the estimate: it compares what you eat with how your weight trend moves. ${need}${notes} ${way}`,
   };
 }
 

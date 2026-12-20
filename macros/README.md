@@ -47,8 +47,11 @@ The first launch offers two ways in:
   macros, and you can save your own custom foods.
 - **Log weight:** **+** → *Log weight*, ideally every morning. The trend line and the expenditure estimate
   are built from your weigh-ins and your food log, and get more accurate the more consistently you log both.
-  Without weigh-ins the expenditure estimate cannot move: the Dashboard card then says *On hold* and the
-  Expenditure screen says what it is waiting for. The next weigh-in brings it up to date over the whole gap.
+- **The expenditure estimate needs both.** It compares what you eat with how your weight trend moves, so
+  weigh-ins alone do not move it and neither does food alone: it needs a recent weigh-in and at least three
+  fully logged days in the week before. When either is missing the Dashboard card says *On hold* and the
+  Expenditure screen says which one, with the way out. The next weigh-in brings it up to date over the whole
+  gap; food that is still tracked in another app has to be brought across with an import (see below).
 - **Weekly check-in:** on your check-in day the Strategy tab proposes new targets from your latest numbers.
 
 ### Good to know
@@ -88,6 +91,14 @@ More → **Import data**, then choose both export files together:
 
 Importing again replaces the earlier import and keeps whatever you logged in this app.
 The files are read on the device; nothing is uploaded anywhere.
+
+**Catching up later.** If you keep tracking in MacroFactor for a while, export again and import the new
+files: the days since the last import come across, the import screen shows how far it reaches, and the
+expenditure estimate picks up from there. Either file works on its own too (the workbook brings day totals
+and the source app's own estimate, the food log brings the logged items and lets this app estimate). Weights
+you typed in here are kept. If a day ends up with food from both the export and this app, the import screen
+lists it so that a meal logged twice can be removed. Only weights sync automatically: the Google Health
+connection reads your weight and nothing else, so food never arrives that way.
 
 **Nobody's data is part of this repository.** Nothing personal is bundled with the app, so it is safe to host
 publicly and to share the link; each device gets its data by logging, Import or Restore.
@@ -183,7 +194,8 @@ All of this lives in `js/lib/algo/` as small dependency-free modules with unit t
   food and today's incomplete day are left out; with fewer than three logged days in a week the estimate
   holds still. It also holds on days after the latest weigh-in, because their trend is not known yet, and is
   recalculated across the gap once a weigh-in arrives. The last day of an imported export was still in
-  progress when the export was made, so it counts as partly logged until something is logged on it here.
+  progress when the export was made, so it counts as partly logged until something is logged on it here
+  or a newer export completes it.
 - **Coached program** – calories = expenditure − goal rate × 3500 kcal/lb ÷ 7; protein ≈ 1.06 g per lb of body
   weight; fat = 30 % of calories; carbohydrate gets the rest. Check-ins are weekly.
 

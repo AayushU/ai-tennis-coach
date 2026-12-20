@@ -218,3 +218,196 @@ test('store: screens move on to the new day when the calendar day changes', asyn
   assert.equal(values().at(-1).date, '2030-01-22');
   assert.equal(store.trendSeries().list.at(-1).date, '2030-01-22');
 });
+
+test('store: weigh-ins alone do not move the estimate, and the notice says that food is what is missing', async () => {
+  const D = '2030-03-01';
+  await fresh(D);
+  await store.applyImport({ sheets: workbook(D) });
+  clock(addDays(D, 15));
+  store.refreshIfDayChanged();
+  // a weigh-in arrives for every day since the import (as a sync would deliver them), but no food is logged
+  store.setWeights(range(addDays(D, 1), addDays(D, 15)).map((date, k) => ({ date, lb: 177 - 0.05 * k + (k % 2 ? 0.3 : -0.3), src: 'ghealth' })));
+  const after = values().filter((p) => p.date > D);
+  // the first days still see three logged days behind them; after that nothing can move
+  assert.deepEqual(after.map((p) => p.hold), [null, null, null, null].concat(Array(11).fill('food')));
+  assert.deepEqual(after.map((p) => p.logged), [6, 5, 4, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  for (const p of after.slice(4)) assert.equal(p.value, after[3].value);
+
+  const st = expStatus();
+  assert.deepEqual(
+    { hold: st.hold, weighInDue: st.weighInDue, foodShort: st.foodShort, logged: st.logged, lastFood: st.lastFood, since: st.daysSinceFood, imported: st.imported },
+    { hold: 'food', weighInDue: false, foodShort: true, logged: 0, lastFood: D, since: 15, imported: true });
+  const words = expHoldText();
+  assert.equal(words.tag, 'On hold · log food');
+  assert.equal(words.title, 'On hold: no food logged since Mar 1');
+  assert.match(words.text, /^Your weigh-ins are up to date, but on their own they cannot move the estimate/);
+  assert.match(words.text, /at least 3 of the 7 days before today fully logged; right now 0 are\./);
+  assert.match(words.text, /import a newer export if you track it in another app\.$/);
+
+  // three logged days are enough to get it going again
+  store.addEntries(range(addDays(D, 12), addDays(D, 14)).map((d) => meal(d, 2000)));
+  assert.equal(expStatus().hold, null);
+  assert.equal(expHoldText(), null);
+  assert.ok(values().at(-1).value !== after[3].value, 'the estimate moves again');
+});
+
+test('store: the notice follows what is logged: one day short, food today, a partly logged day', async () => {
+  await fresh('2030-01-20');
+  store.setWeights(range('2030-01-01', '2030-01-20').map((date, k) => ({ date, lb: 180 - 0.05 * k, src: 'app' })));
+  store.addEntries(range('2030-01-01', '2030-01-10').map((d) => meal(d, 2000)).concat([meal('2030-01-18', 2000), meal('2030-01-19', 2000)]));
+  let words = expHoldText();
+  assert.equal(words.title, 'On hold: not enough food logged', 'food was logged yesterday, there is just too little of it');
+  assert.match(words.text, /right now 2 are\. Log your food here to get it moving\.$/, 'no import to point to');
+  store.addEntries([meal('2030-01-20', 600)]);
+  assert.match(expHoldText().text, /right now 2 are\. Today counts once the day is over\. Log your food here/);
+  store.setPartial('2030-01-19', true);
+  assert.equal(expStatus().logged, 1);
+  assert.match(expHoldText().text, /right now 1 is\. Today counts once the day is over\. Days marked as partly logged are left out\. Log your food here/);
+});
+
+test('store: with neither a weigh-in nor food the notice asks for both, and a weigh-in alone does not lift it', async () => {
+  const D = '2030-03-01';
+  await fresh(D);
+  await store.applyImport({ sheets: workbook(D) });
+  clock(addDays(D, 15));
+  store.refreshIfDayChanged();
+  const st = expStatus();
+  assert.deepEqual({ hold: st.hold, weighInDue: st.weighInDue, foodShort: st.foodShort }, { hold: 'weight', weighInDue: true, foodShort: true });
+  const words = expHoldText();
+  assert.equal(words.tag, 'On hold · weight + food');
+  assert.equal(words.title, 'On hold: needs a weigh-in and logged food');
+  assert.equal(words.fix, 'Weigh in and log food');
+  assert.match(words.text, /so it needs both\. Your latest weigh-in was on Mar 1, and of the 7 days before today none are fully logged \(it needs 3\)\./);
+  assert.match(words.text, /A weigh-in alone will not get it moving: log your food here as well, or import a newer export if you track it in another app\.$/);
+
+  store.setWeight(addDays(D, 15), 176);
+  assert.equal(expStatus().hold, 'food');
+  assert.equal(expHoldText().tag, 'On hold · log food');
+});
+
+test('store: importing a newer export brings the days since the last one across', async () => {
+  const D = '2030-03-01', D2 = addDays(D, 15);
+  await fresh(D);
+  await store.applyImport({ sheets: workbook(D) });
+  clock(D2);
+  store.refreshIfDayChanged();
+  // what the app holds by then: synced weigh-ins, one weight typed by hand, one meal logged here
+  store.setWeights(range(addDays(D, 1), D2).map((date, k) => ({ date, lb: 177 - 0.05 * k, src: 'ghealth' })));
+  store.setWeight(addDays(D, 3), 190, { src: 'app' });
+  store.addEntries([meal(addDays(D, 2), 400)]);
+  assert.equal(expStatus().hold, 'food');
+  assert.deepEqual(store.importOverlap(), { doubled: [], masked: [] });
+
+  const result = await store.applyImport({ sheets: workbook(D2) });
+  assert.equal(result.through, D2);
+  assert.equal(expStatus().hold, null);
+  assert.equal(expHoldText(), null);
+  // the export's own figures are used up to its last day
+  const sheet = new Map(workbook(D2).Expenditure.slice(1));
+  for (const p of values().filter((x) => x.date > D)) assert.equal(p.value, sheet.get(p.date));
+  assert.equal(store.totalsOn(addDays(D, 5)).n.kcal, 2300);
+  assert.equal(store.isPartial(D), false, 'the day of the first export is a whole day in the newer one');
+  assert.equal(store.isPartial(D2), true, 'the day of the newer export is still in progress');
+
+  // synced weigh-ins give way to the export, the weight typed by hand stays: now and after a restart
+  assert.equal(store.state.weights.get(addDays(D, 1)).src, undefined);
+  assert.deepEqual({ lb: store.state.weights.get(addDays(D, 3)).lb, src: store.state.weights.get(addDays(D, 3)).src }, { lb: 190, src: 'app' });
+  assert.equal(result.weights, 59, 'every weigh-in of the export but the one typed over');
+  await store.load();
+  assert.deepEqual({ lb: store.state.weights.get(addDays(D, 3)).lb, src: store.state.weights.get(addDays(D, 3)).src }, { lb: 190, src: 'app' });
+  assert.equal(store.state.weights.get(addDays(D, 1)).src, undefined);
+
+  // The workbook has only a total for the day with a meal logged here, and that meal stands in its place.
+  // This is reported, so the meal can be removed if the export has the whole day.
+  assert.deepEqual(result.overlap, { doubled: [], masked: [addDays(D, 2)] });
+  assert.equal(store.totalsOn(addDays(D, 2)).n.kcal, 400);
+  store.deleteEntry([...store.state.entries.values()].find((e) => e.date === addDays(D, 2)).id);
+  assert.equal(store.totalsOn(addDays(D, 2)).n.kcal, 2300);
+  assert.deepEqual(store.importOverlap(), { doubled: [], masked: [] });
+});
+
+/** Food-log rows as the export's CSV has them: three meals a day, or one on a day still in progress. */
+function foodRows(from, to, { partial = null } = {}) {
+  const rows = [];
+  for (const date of range(from, to)) {
+    const meals = date === partial ? [['8:00 AM', 'Breakfast', 500]] : [['8:00 AM', 'Breakfast', 500], ['1:00 PM', 'Lunch', 800], ['7:00 PM', 'Dinner', 1000]];
+    for (const [time, name, kcal] of meals) {
+      rows.push({ Date: date, Time: time, 'Food Name': name, 'Serving Size': 'serving', 'Serving Qty': '1', 'Calories (kcal)': String(kcal), 'Protein (g)': '40', 'Fat (g)': '20', 'Carbs (g)': '80' });
+    }
+  }
+  return rows;
+}
+
+test('store: a newer food log on its own brings the food across and the estimate works from it', async () => {
+  const D = '2030-03-01', D2 = addDays(D, 15);
+  await fresh(D);
+  await store.applyImport({ sheets: workbook(D), csvRows: foodRows(addDays(D, -20), D, { partial: D }) });
+  assert.equal(store.state.meta.csvThrough, D);
+  assert.equal(store.totalsOn(D).n.kcal, 700, 'the workbook has the exact total for its last, unfinished day');
+  assert.equal(store.isPartial(D), true);
+
+  clock(D2);
+  store.refreshIfDayChanged();
+  store.setWeights(range(addDays(D, 1), D2).map((date, k) => ({ date, lb: 177 - 0.05 * k, src: 'ghealth' })));
+  store.addEntries([meal(addDays(D, 2), 400)]);
+  assert.equal(expStatus().hold, 'food');
+
+  // the food log is exported again a fortnight later, part-way through the day, and imported on its own
+  const result = await store.applyImport({ csvRows: foodRows(addDays(D, -20), D2, { partial: D2 }) });
+  assert.deepEqual({ exp: store.state.meta.expThrough, csv: store.state.meta.csvThrough, food: result.foodThrough }, { exp: D, csv: D2, food: D2 });
+  assert.deepEqual(store.importReach(), { book: D, food: D2, latest: D2 });
+  // the day of the first export is a whole day now: the newer log wins over the old half-day total
+  assert.equal(store.totalsOn(D).n.kcal, 2300);
+  assert.equal(store.isPartial(D), false);
+  assert.equal(store.isPartial(D2), true, 'the newer export day is the one still in progress');
+  assert.equal(store.totalsOn(addDays(D, -5)).n.kcal, 2300);
+  // the estimate is the app's own from the day after the workbook, and it moves on every day
+  const after = values().filter((p) => p.date > D);
+  assert.ok(after.every((p) => p.hold === null));
+  assert.equal(new Set(after.map((p) => p.value)).size, after.length);
+  assert.equal(expStatus().hold, null);
+  // the day that has a meal from both sides is listed as possibly doubled
+  assert.deepEqual(result.overlap, { doubled: [addDays(D, 2)], masked: [] });
+  assert.equal(store.totalsOn(addDays(D, 2)).n.kcal, 2700);
+
+  // the same import again does not bring up days from before the previous one
+  const again = await store.applyImport({ csvRows: foodRows(addDays(D, -20), D2, { partial: D2 }) });
+  assert.deepEqual(again.overlap, { doubled: [], masked: [] }, 'the day was already pointed out last time');
+  assert.deepEqual(store.importOverlap(), { doubled: [addDays(D, 2)], masked: [] });
+});
+
+test('store: a food log exported before the first meal of the day ends on a whole day', async () => {
+  const D = '2030-03-01';
+  await fresh(D);
+  await store.applyImport({ sheets: workbook(D), csvRows: foodRows(addDays(D, -20), D, { partial: D }) });
+  clock(addDays(D, 16));
+  store.refreshIfDayChanged();
+  // exported on the morning of day 16, the last day with food in it is day 15 and it is complete
+  await store.applyImport({ csvRows: foodRows(addDays(D, -20), addDays(D, 15)), exportDay: addDays(D, 16) });
+  assert.equal(store.state.meta.csvThrough, addDays(D, 16));
+  assert.equal(store.isPartial(addDays(D, 15)), false);
+  // without the day from the file name, the last day with food is taken to be the unfinished one
+  await store.applyImport({ csvRows: foodRows(addDays(D, -20), addDays(D, 15)) });
+  assert.equal(store.state.meta.csvThrough, addDays(D, 15));
+  assert.equal(store.isPartial(addDays(D, 15)), true);
+  // a day named before the food it holds cannot be right and is ignored
+  await store.applyImport({ csvRows: foodRows(addDays(D, -20), addDays(D, 15)), exportDay: addDays(D, 9) });
+  assert.equal(store.state.meta.csvThrough, addDays(D, 15));
+});
+
+test('store: a newer workbook on its own completes the last day of an older food log', async () => {
+  const D = '2030-03-01', D2 = addDays(D, 15);
+  await fresh(D);
+  await store.applyImport({ sheets: workbook(D), csvRows: foodRows(addDays(D, -20), D, { partial: D }) });
+  clock(D2);
+  store.refreshIfDayChanged();
+  await store.applyImport({ sheets: workbook(D2) });
+  assert.deepEqual({ exp: store.state.meta.expThrough, csv: store.state.meta.csvThrough }, { exp: D2, csv: D });
+  assert.deepEqual(store.importReach(), { book: D2, food: D, latest: D2 });
+  // the old log lists one meal for that day; the newer workbook knows the whole day
+  assert.equal(store.entriesOn(D).length, 1);
+  assert.equal(store.totalsOn(D).n.kcal, 2300);
+  assert.equal(store.isPartial(D), false);
+  assert.equal(store.isPartial(D2), true);
+  assert.equal(store.totalsOn(addDays(D, 7)).n.kcal, 2300, 'days after the old log come from the workbook');
+});

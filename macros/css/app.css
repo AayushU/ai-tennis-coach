@@ -426,3 +426,11 @@ button.card:active, .entrycard:active { transform: scale(0.985); }
 .holdbox .pillbtn { background: #47352d; }
 .holdbox .pillbtn:active { background: #5a443a; }
 .holddot { width: 10px; height: 10px; border: 2px solid #a4503a; display: inline-block; }
+
+/* ---------- import: days with food from both the export and the app ---------- */
+.note.overlap { background: #2d2420; border: 1px solid #4b352c; }
+.note.overlap b { color: #fff; font-weight: 600; }
+.note.overlap .pills { border: 0; margin: 11px 0 0; padding: 0; flex-wrap: wrap; overflow: visible; }
+.note.overlap .pillbtn { background: #47352d; }
+.note.overlap .pillbtn:active { background: #5a443a; }
+.note.overlap .hint { margin-top: 9px; }

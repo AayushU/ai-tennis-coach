@@ -210,11 +210,12 @@ export function Expenditure() {
       <h3><svg width="12" height="12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke=${HOLD_COLOR} stroke-width="2" /></svg>${hold.title}</h3>
       <p>${hold.text}</p>
       <div class="pills">
-        ${st.hold === 'weight' && html`<button class="pillbtn" onClick=${() => openSheet(LogWeight, {})}><${Icon} name="add" size=${17} />Log weight</button>`}
-        ${st.hold === 'weight' && (isConnected()
+        ${st.weighInDue && html`<button class="pillbtn" onClick=${() => openSheet(LogWeight, {})}><${Icon} name="add" size=${17} />Log weight</button>`}
+        ${st.weighInDue && (isConnected()
           ? html`<button class="pillbtn" disabled=${syncing} onClick=${sync}><${Icon} name="refresh" size=${17} />${syncing ? 'Syncing…' : 'Sync Google Health'}</button>`
           : html`<button class="pillbtn" onClick=${() => nav('/settings')}><${Icon} name="settings" size=${17} />Connect Google Health</button>`)}
-        ${st.hold === 'food' && html`<button class="pillbtn" onClick=${() => nav('/log')}><${Icon} name="nutrition" size=${17} />Open food log</button>`}
+        ${st.foodShort && html`<button class="pillbtn" onClick=${() => nav('/log')}><${Icon} name="nutrition" size=${17} />Open food log</button>`}
+        ${st.foodShort && st.imported && html`<button class="pillbtn" onClick=${() => nav('/import')}><${Icon} name="upload" size=${17} />Import newer export</button>`}
       </div>
     </div></div>`}
     <div class="detail-top">
@@ -244,7 +245,7 @@ export function Expenditure() {
       </div>
       <div class="block">
         <${Stat} value=${f0(info.current)} unit="kcal" title="Current Expenditure" text="The latest estimate of your daily energy expenditure based on your weight trend and nutrition data." />
-        <${Stat} value=${hold ? 'Holding' : 'Updating'} unit="" title="Current Strategy" text=${hold ? `${hold.title}. ${st.hold === 'weight' ? 'The estimate is held steady until your next weigh-in, then brought up to date.' : 'The estimate is held steady until enough days are logged.'}` : 'The app is actively analyzing your weight and nutrition data to update your expenditure estimate.'} />
+        <${Stat} value=${hold ? 'Holding' : 'Updating'} unit="" title="Current Strategy" text=${hold ? `${hold.title}. ${st.weighInDue && st.foodShort ? 'The estimate is held steady until it has a weigh-in and enough logged days.' : st.weighInDue ? 'The estimate is held steady until your next weigh-in, then brought up to date.' : 'The estimate is held steady until enough days are logged.'}` : 'The app is actively analyzing your weight and nutrition data to update your expenditure estimate.'} />
       </div>
       ${byMonth(list.slice(0, limit)).map(([mk, items]) => html`<div class="month-h">${fmtMonthYear(mk)}</div>
         <div class="rows big">${items.map((x) => {

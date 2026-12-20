@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseCsv, toObjects } from '../js/lib/files.js';
+import { parseCsv, toObjects, exportDayFromName } from '../js/lib/files.js';
 import { importFoodLog, importWorkbook, brandMapFromHistory, brandOf } from '../js/lib/importer.js';
 import { foodFromPer100g, foodFromServing, nutrientsFor, gramsFor, makeEntry, foodIcon, nameKey, displayName, servingText } from '../js/lib/foodmodel.js';
 import { parseTime, parseAnyDate, addDays, diffDays, weekStart, lastNDays, fmtRange } from '../js/lib/dates.js';
@@ -21,6 +21,20 @@ test('parseCsv handles quotes, embedded commas, escaped quotes, newlines, CRLF a
   const objs = toObjects(rows);
   assert.equal(objs.length, 2);
   assert.equal(objs[0]['Food Name'], 'Rice, white');
+});
+
+test('exportDayFromName reads the day an export was made from the timestamp in its name', () => {
+  assert.equal(exportDayFromName('MacroFactor-20301231235959.csv'), '2030-12-31');
+  assert.equal(exportDayFromName('1a2b3c4d-MacroFactor-20300105070000.xlsx'), '2030-01-05');
+  assert.equal(exportDayFromName('MacroFactor-20301231235959 (1).csv'), '2030-12-31', 'a copy made by the downloads folder');
+  assert.equal(exportDayFromName('food log.csv'), null);
+  assert.equal(exportDayFromName('MacroFactor-20301331235959.csv'), null, 'month 13 is no date');
+  assert.equal(exportDayFromName('MacroFactor-20300230120000.csv'), null, 'nor is February 30');
+  assert.equal(exportDayFromName('export-2030123123595.csv'), null, 'too few digits for a timestamp');
+  assert.equal(exportDayFromName('export-120301231235959.csv'), null, 'part of a longer number');
+  assert.equal(exportDayFromName('MacroFactor-20301231235959.csv', '2030-12-30'), null, 'a date after today is not trusted');
+  assert.equal(exportDayFromName('MacroFactor-20301231235959.csv', '2030-12-31'), '2030-12-31');
+  assert.equal(exportDayFromName(null), null);
 });
 
 test('date and time parsing accepts the formats found in exports', () => {

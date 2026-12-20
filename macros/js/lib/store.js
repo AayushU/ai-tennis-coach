@@ -29,7 +29,8 @@ export const state = {
   metrics: [],
   imp: { trend: {}, expenditure: {}, daily: {}, steps: {}, counts: {}, partial: {} }, // imported series (+ partial-day flags)
   suggestions: [],       // food names known from history without nutrition data
-  meta: { trendThrough: null, expThrough: null, dirtyTrend: null, dirtyExp: null },
+  // csvThrough: the day the imported food log was exported on (expThrough is that day for the workbook)
+  meta: { trendThrough: null, expThrough: null, dirtyTrend: null, dirtyExp: null, csvThrough: null },
 };
 
 function structuredCloneSafe(o) { return JSON.parse(JSON.stringify(o)); }
@@ -94,13 +95,17 @@ export function totalsByDate() {
   return memo('tbd', () => {
     const m = new Map();
     const counts = state.imp.counts || {};
+    // The workbook was exported part-way through its last day. A food log imported after it knows
+    // that day better than the workbook's total for it does.
+    const { csvThrough, expThrough } = state.meta;
+    const stale = csvThrough && expThrough && csvThrough > expThrough ? expThrough : null;
     for (const [date, list] of entriesByDate()) {
       const n = {};
       let pristine = counts[date] === list.length;
       for (const e of list) { addInto(n, e.n); if (e.src !== 'import' || e.edited) pristine = false; }
       // The export rounds each logged item; its per-day sheet holds the exact day totals. Use those
       // for days whose imported entries are untouched so historic days match the source app exactly.
-      const daily = pristine ? state.imp.daily[date] : null;
+      const daily = pristine && date !== stale ? state.imp.daily[date] : null;
       m.set(date, { n: daily ? { ...n, ...daily } : n, logged: true, pristine });
     }
     for (const date in state.imp.daily) if (!m.has(date)) m.set(date, { n: state.imp.daily[date], logged: true, imported: true, pristine: true });
@@ -264,11 +269,23 @@ function markDirty(date) {
   if (touched) db.kvSet('meta', m);
 }
 /**
+ * The day the newest imported food was exported on. A workbook says so itself (its series end on that
+ * day); a food log imported on its own after it is newer.
+ */
+function foodExportDay() {
+  const m = state.meta;
+  return m.csvThrough && (!m.expThrough || m.csvThrough > m.expThrough) ? m.csvThrough : m.expThrough;
+}
+/** How far the imports reach: `book` the workbook's series, `food` the food log's items, `latest` the later of the two. */
+export function importReach() {
+  return { book: state.meta.expThrough || null, food: state.meta.csvThrough || null, latest: foodExportDay() || null };
+}
+/**
  * The day an export was made is the last day in it and was still in progress, so its imported food is
  * only part of the day. It counts as partly logged until something is added or changed on it here.
  */
 function isUntouchedExportDay(date) {
-  if (!date || date !== state.meta.expThrough) return false;
+  if (!date || date !== foodExportDay()) return false;
   const t = totalsByDate().get(date);
   return !!t && !!t.pristine;
 }
@@ -361,19 +378,24 @@ export function newId(p) { return uid(p); }
 /**
  * Apply parsed export files. `csvRows`: food-log rows (objects); `sheets`: workbook sheets. Either may be null.
  * Imported records replace earlier imported records; anything logged in this app is kept.
+ * `exportDay` (optional) is the day the food log was exported on, when the caller knows it; otherwise
+ * its last day with food stands in.
  */
-export async function applyImport({ csvRows, sheets }) {
+export async function applyImport({ csvRows, sheets, exportDay = null }) {
   const result = { entries: 0, foods: 0, weights: 0, programs: 0, goals: 0 };
+  const before = foodExportDay();
   let wb = null;
   if (sheets) {
     wb = importWorkbook(sheets);
-    for (const w of wb.weights) if (!state.weights.has(w.date) || state.weights.get(w.date).src !== 'app') state.weights.set(w.date, w);
-    await db.bulkPut('weights', wb.weights);
-    result.weights = wb.weights.length;
+    // A weight typed in here stays, in memory and in the database alike; everything else follows the export.
+    const put = wb.weights.filter((w) => !state.weights.has(w.date) || state.weights.get(w.date).src !== 'app');
+    for (const w of put) state.weights.set(w.date, w);
+    await db.bulkPut('weights', put);
+    result.weights = put.length;
 
     state.imp = { trend: wb.trend, expenditure: wb.expenditure, daily: wb.daily, steps: wb.steps, counts: state.imp.counts || {}, partial: { ...(state.imp.partial || {}), ...wb.partial } };
     const last = (o) => Object.keys(o).sort().pop() || null;
-    state.meta = { trendThrough: last(wb.trend), expThrough: last(wb.expenditure), dirtyTrend: null, dirtyExp: null };
+    state.meta = { trendThrough: last(wb.trend), expThrough: last(wb.expenditure), dirtyTrend: null, dirtyExp: null, csvThrough: state.meta.csvThrough || null };
     await db.bulkPut('kv', [
       { key: 'imp.trend', value: wb.trend }, { key: 'imp.expenditure', value: wb.expenditure },
       { key: 'imp.daily', value: wb.daily }, { key: 'imp.steps', value: wb.steps }, { key: 'imp.partial', value: state.imp.partial }, { key: 'meta', value: state.meta },
@@ -414,6 +436,9 @@ export async function applyImport({ csvRows, sheets }) {
     for (const e of fl.entries) counts[e.date] = (counts[e.date] || 0) + 1;
     state.imp.counts = counts;
     await db.kvSet('imp.counts', counts);
+    const lastDay = Object.keys(counts).sort().pop() || null;
+    state.meta = { ...state.meta, csvThrough: exportDay && (!lastDay || exportDay >= lastDay) ? exportDay : lastDay };
+    await db.kvSet('meta', state.meta);
     const put = [];
     for (const f of fl.foods) {
       const prev = state.foods.get(f.id);
@@ -437,8 +462,27 @@ export async function applyImport({ csvRows, sheets }) {
   }
   // report the size of the personal library, which is what the Foods screen shows
   result.foods = state.foods.size;
+  result.through = state.meta.expThrough || null;
+  result.foodThrough = foodExportDay() || null;
+  result.overlap = importOverlap(before);
   changed();
   return result;
+}
+/**
+ * Days that hold food from both sides, the export and what was logged here, from `since` on (the day
+ * the previous import reached, so that days sorted out earlier are not brought up again).
+ * `doubled`: the export lists its own items for the day, so a meal logged in both places counts twice.
+ * `masked`: the export only has a total for the day, and what was logged here stands in its place.
+ */
+export function importOverlap(since = null) {
+  const counts = state.imp.counts || {}, daily = state.imp.daily || {};
+  const doubled = new Set(), masked = new Set();
+  for (const e of state.entries.values()) {
+    if (e.src === 'import' || (since && e.date < since)) continue;
+    if (counts[e.date]) doubled.add(e.date);
+    else if (daily[e.date] && daily[e.date].kcal > 0) masked.add(e.date);
+  }
+  return { doubled: [...doubled].sort(), masked: [...masked].sort() };
 }
 
 export async function exportBackup() {
@@ -465,7 +509,7 @@ export async function restoreBackup(b) {
 export async function wipeAll() {
   for (const s of Object.keys(db.STORES)) await db.clear(s);
   state.settings = structuredCloneSafe(DEFAULT_SETTINGS);
-  state.meta = { trendThrough: null, expThrough: null, dirtyTrend: null, dirtyExp: null };
+  state.meta = { trendThrough: null, expThrough: null, dirtyTrend: null, dirtyExp: null, csvThrough: null };
   await load();
 }
 
