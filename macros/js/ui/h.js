@@ -13,8 +13,10 @@ export function Icon({ name, size = 24, fill = false, cls = '', style }) {
 
 // ---------- store hook ----------
 export function useStore() {
-  const [, set] = useState(0);
-  useEffect(() => subscribe((v) => set(v)), []);
+  const [, set] = useState(getVersion);
+  // Subscribe, then catch up: a change made between this component's first draw and the subscription
+  // would otherwise be missed until the next one.
+  useEffect(() => { const off = subscribe((v) => set(v)); set(getVersion()); return off; }, []);
   return getVersion();
 }
 

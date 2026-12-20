@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { computeTrend, addDays, TREND_ALPHA } from '../js/lib/algo/trend.js';
 import {
   computeExpenditure,
+  expenditureStatus,
   initialExpenditureEstimate,
   KCAL_PER_LB,
   FAST_ALPHA,
@@ -168,6 +169,70 @@ test('expenditure: flux range widens with noisier intake', () => {
   );
   const width = (p) => p.high - p.low;
   assert.ok(width(noisy.at(-1)) > width(calm.at(-1)));
+});
+
+test('expenditure: days without a known trend wait and keep the value', () => {
+  // Intake far below the estimate. With a (carried-forward) flat trend the estimate would slide down;
+  // with the trend unknown from day 20 on it must not move at all.
+  const known = makeDays('2030-01-01', 40, () => 1500, () => 150);
+  const waiting = known.map((d, i) => (i >= 20 ? { ...d, trend: null } : d));
+  const a = computeExpenditure(known, { initial: 2200 });
+  const b = computeExpenditure(waiting, { initial: 2200 });
+  for (let i = 0; i < 20; i++) assert.equal(b[i].value, a[i].value);
+  assert.ok(a[39].value < a[19].value - 20, 'with a flat trend it keeps falling');
+  for (let i = 20; i < 40; i++) {
+    assert.equal(b[i].value, b[19].value);
+    assert.equal(b[i].hold, 'weight');
+    assert.deepEqual([b[i].low, b[i].high], [b[19].low, b[19].high]);
+  }
+});
+
+test('expenditure: nothing decays while it waits, so a filled-in gap is a normal run', () => {
+  const days = makeDays('2030-01-01', 30, (i) => 2000 + 30 * (i % 4), (i) => 170 - 0.04 * i);
+  const full = computeExpenditure(days, { initial: 2300 });
+  // The same days seen earlier, when the trend of the last ten was not known yet...
+  const early = computeExpenditure(days.map((d, i) => (i >= 20 ? { ...d, trend: null } : d)), { initial: 2300 });
+  assert.equal(early[29].value, full[19].value);
+  // ...and days before the first weigh-in wait as well.
+  const lead = computeExpenditure(days.map((d, i) => (i < 5 ? { ...d, trend: null } : d)), { initial: 2300 });
+  for (let i = 0; i < 5; i++) { assert.equal(lead[i].value, 2300); assert.equal(lead[i].hold, 'weight'); }
+  assert.ok(lead[29].value !== 2300);
+});
+
+test('expenditure: each point says whether it moved, and how many days were logged', () => {
+  const days = makeDays('2030-01-01', 30, (i) => (i < 12 || i > 24 ? 2600 : null), () => 150);
+  const out = computeExpenditure(days, { initial: 2000 });
+  assert.deepEqual(out.slice(0, 4).map((p) => [p.logged, p.hold]), [[0, 'food'], [1, 'food'], [2, 'food'], [3, null]]);
+  assert.equal(out[11].hold, null);
+  // days 12..24 unlogged: day 17 looks back at days 10..16, of which two are logged
+  assert.deepEqual([out[16].logged, out[16].hold], [3, null]);
+  assert.deepEqual([out[17].logged, out[17].hold], [2, 'food']);
+  assert.deepEqual([out[27].logged, out[27].hold], [2, 'food']);
+  assert.deepEqual([out[28].logged, out[28].hold], [3, null]);
+  // a seed fixes its days: they carry no marker
+  const seeded = computeExpenditure(days, { seed: { date: days[9].date, value: 2100 } });
+  for (let i = 0; i <= 9; i++) assert.equal(seeded[i].hold, null);
+});
+
+test('expenditureStatus: a weigh-in today or yesterday is current, older is a hold', () => {
+  const pt = (date, logged, hold = null) => ({ date, value: 2000, low: 1950, high: 2050, logged, hold });
+  const series = [pt('2030-01-08', 7), pt('2030-01-09', 7), pt('2030-01-10', 7, 'weight')];
+  const at = (lastWeighIn, s = series) => expenditureStatus(s, { today: '2030-01-10', lastWeighIn });
+  assert.equal(at('2030-01-10').hold, null);
+  assert.equal(at('2030-01-09').hold, null);
+  assert.deepEqual(at('2030-01-08'), { hold: 'weight', started: true, lastWeighIn: '2030-01-08', daysSinceWeighIn: 2, logged: 7, needed: 3, window: 7 });
+  assert.deepEqual(at(null), { hold: 'weight', started: true, lastWeighIn: null, daysSinceWeighIn: null, logged: 7, needed: 3, window: 7 });
+  // with weigh-ins in place, too few logged days is the reason
+  const starved = [pt('2030-01-09', 3), pt('2030-01-10', 2, 'food')];
+  assert.deepEqual([at('2030-01-10', starved).hold, at('2030-01-10', starved).logged], ['food', 2]);
+  // weigh-ins take precedence when both are missing
+  assert.equal(at('2030-01-03', starved).hold, 'weight');
+  // never updated yet
+  assert.equal(at('2030-01-10', [pt('2030-01-09', 0, 'food'), pt('2030-01-10', 1, 'food')]).started, false);
+  // imported points carry neither marker: nothing to report
+  assert.equal(at('2030-01-10', [{ date: '2030-01-10', value: 2000 }]).hold, null);
+  // no data at all
+  assert.deepEqual(expenditureStatus([], { today: '2030-01-10', lastWeighIn: null }), { hold: null, started: false, lastWeighIn: null, daysSinceWeighIn: null, logged: null, needed: 3, window: 7 });
 });
 
 test('expenditure: requires a starting value', () => {

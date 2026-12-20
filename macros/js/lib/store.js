@@ -38,7 +38,17 @@ let version = 0;
 const subs = new Set();
 export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
 export function getVersion() { return version; }
-function changed() { version++; cache.clear(); for (const fn of subs) fn(version); }
+let cacheDay = null; // the calendar day the memoised series below were built for
+function changed() { version++; cache.clear(); cacheDay = todayStr(); for (const fn of subs) fn(version); }
+/**
+ * The derived series all end at "today". When the calendar day rolls over while the app stays open
+ * (a phone keeps it alive for days) nothing in the data has changed, so rebuild them here.
+ */
+export function refreshIfDayChanged() {
+  if (!state.ready || cacheDay === todayStr()) return false;
+  changed();
+  return true;
+}
 
 // ---------- loading ----------
 export async function load() {
@@ -91,9 +101,9 @@ export function totalsByDate() {
       // The export rounds each logged item; its per-day sheet holds the exact day totals. Use those
       // for days whose imported entries are untouched so historic days match the source app exactly.
       const daily = pristine ? state.imp.daily[date] : null;
-      m.set(date, { n: daily ? { ...n, ...daily } : n, logged: true });
+      m.set(date, { n: daily ? { ...n, ...daily } : n, logged: true, pristine });
     }
-    for (const date in state.imp.daily) if (!m.has(date)) m.set(date, { n: state.imp.daily[date], logged: true, imported: true });
+    for (const date in state.imp.daily) if (!m.has(date)) m.set(date, { n: state.imp.daily[date], logged: true, imported: true, pristine: true });
     return m;
   });
 }
@@ -121,7 +131,9 @@ export function trendSeries() {
       for (const d of dates) { if (d >= from) break; out.push({ date: d, value: imp[d] }); }
       if (out.length) {
         const seed = out[out.length - 1];
-        if (seed.date < end) out = out.concat(computeTrend(weights.filter((w) => w.date > seed.date), { endDate: end, seed }));
+        // Every weigh-in goes in, also those up to the seed: the first gap after it is filled in
+        // from the last weigh-in before it, and days after the latest weigh-in ease towards it.
+        if (seed.date < end) out = out.concat(computeTrend(weights, { endDate: end, seed }));
       } else out = computeTrend(weights, { endDate: end });
     } else if (weights.length) out = computeTrend(weights, { endDate: end });
     const map = new Map(out.map((p) => [p.date, p.value]));
@@ -157,8 +169,15 @@ export function expenditureSeries() {
       return d;
     })();
     if (!firstData) return { list: [], map: new Map() };
-    const partial = state.imp.partial || {};
-    const mkDays = (from) => range(from, end).map((date) => ({ date, kcal: totals.has(date) && !partial[date] ? totals.get(date).n.kcal || null : null, trend: trendOn(date) }));
+    // A day's trend is settled once there is a weigh-in on or after it; later days (and days before
+    // the first weigh-in) wait, so the estimate never runs on a carried-forward weight.
+    const ws = sortedWeights();
+    const firstW = ws.length ? ws[0].date : null, lastW = ws.length ? ws[ws.length - 1].date : null;
+    const mkDays = (from) => range(from, end).map((date) => ({
+      date,
+      kcal: totals.has(date) && !isPartial(date) ? totals.get(date).n.kcal || null : null,
+      trend: firstW && date >= firstW && date <= lastW ? trendOn(date) : null,
+    }));
     const p = state.settings.profile;
     const initial = () => initialExpenditureEstimate({
       sex: p.sex, ageYears: ageYears(), heightCm: p.heightCm || 175, weightLb: trendOn(firstData) || 165, activity: p.activity,
@@ -244,11 +263,27 @@ function markDirty(date) {
   if (m.expThrough && date <= m.expThrough && (!m.dirtyExp || date < m.dirtyExp)) { m.dirtyExp = date; touched = true; }
   if (touched) db.kvSet('meta', m);
 }
-export function isPartial(date) { return !!(state.imp.partial && state.imp.partial[date]); }
-/** Flag a day as only partly logged so it is ignored by the expenditure estimate. */
+/**
+ * The day an export was made is the last day in it and was still in progress, so its imported food is
+ * only part of the day. It counts as partly logged until something is added or changed on it here.
+ */
+function isUntouchedExportDay(date) {
+  if (!date || date !== state.meta.expThrough) return false;
+  const t = totalsByDate().get(date);
+  return !!t && !!t.pristine;
+}
+/** Partly logged days are left out of the expenditure estimate. A stored flag (true or false) wins over the default. */
+export function isPartial(date) {
+  const p = state.imp.partial || {};
+  if (typeof p[date] === 'boolean') return p[date];
+  return isUntouchedExportDay(date);
+}
+/** Flag a day as only partly logged (or as fully logged again). */
 export function setPartial(date, on) {
   const p = { ...(state.imp.partial || {}) };
-  if (on) p[date] = true; else delete p[date];
+  if (on) p[date] = true;
+  else if (isUntouchedExportDay(date)) p[date] = false; // an explicit "this day is complete"
+  else delete p[date];
   state.imp.partial = p;
   db.kvSet('imp.partial', p);
   markExpDirty(date);

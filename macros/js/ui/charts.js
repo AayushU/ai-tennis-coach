@@ -34,8 +34,16 @@ export function niceTicks(min, max, count = 5) {
 
 const pathOf = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
 
-/** Dashboard-card sparkline: line + hollow dots, optional shaded band [{low, high}]. */
-export function Sparkline({ values, band, color, bandColor, height = 50, dots = true }) {
+/** Colour of the hollow square that marks a day on which a value was held rather than updated. */
+export const HOLD_COLOR = '#a4503a';
+/** A line point: a hollow circle, or a hollow square where `held` (the "Holding" marker of the legend). */
+function Dot({ p, r, color, fill, width, held }) {
+  if (held) { const h = r + 0.4; return html`<rect x=${p[0] - h} y=${p[1] - h} width=${2 * h} height=${2 * h} fill=${fill} stroke=${HOLD_COLOR} stroke-width=${width} />`; }
+  return html`<circle cx=${p[0]} cy=${p[1]} r=${r} fill=${fill} stroke=${color} stroke-width=${width} />`;
+}
+
+/** Dashboard-card sparkline: line + hollow dots, optional shaded band [{low, high}]. squares[i] marks a held point. */
+export function Sparkline({ values, band, color, bandColor, height = 50, dots = true, squares }) {
   const [ref, w] = useWidth(150);
   const vals = values.filter((v) => v != null);
   if (vals.length < 2) return html`<div ref=${ref} class="spark empty" style=${`height:${height}px`}></div>`;
@@ -49,7 +57,7 @@ export function Sparkline({ values, band, color, bandColor, height = 50, dots = 
   const padX = 6, padY = 7;
   const x = (i) => padX + (i * (w - 2 * padX)) / (values.length - 1);
   const y = (v) => padY + (1 - (v - lo) / (hi - lo)) * (height - 2 * padY);
-  const pts = values.map((v, i) => (v == null ? null : [x(i), y(v)])).filter(Boolean);
+  const pts = values.map((v, i) => (v == null ? null : [x(i), y(v), i])).filter(Boolean);
   let bandPath = null;
   if (band) {
     const up = band.map((b, i) => [x(i), y(b.high)]);
@@ -60,7 +68,7 @@ export function Sparkline({ values, band, color, bandColor, height = 50, dots = 
     <svg width=${w} height=${height}>
       ${bandPath && html`<path d=${bandPath} fill=${bandColor} />`}
       <path d=${pathOf(pts)} fill="none" stroke=${color} stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-      ${dots && pts.map((p) => html`<circle cx=${p[0]} cy=${p[1]} r="3.1" fill="var(--card)" stroke=${color} stroke-width="1.8" />`)}
+      ${dots && pts.map((p) => html`<${Dot} p=${p} r=${3.1} color=${color} fill="var(--card)" width=${1.8} held=${!!(squares && squares[p[2]])} />`)}
     </svg></div>`;
 }
 
@@ -78,7 +86,9 @@ export function MiniArea({ values, color, width = 49, height = 17 }) {
 
 /**
  * Detail line chart.
- * series: [{ values: (number|null)[], color, width, dots }]  — all aligned to `labels` (one slot per x position)
+ * series: [{ values: (number|null)[], color, width, dots, squares, lead, leadSquare }]  — all aligned to `labels` (one slot
+ *   per x position); squares[i] draws that point as the hollow "Holding" square instead of a dot, leadSquare does the
+ *   same for the lead point (the previous period's value, half visible at the left edge)
  * band: [{low, high}|null]   xLabels: [{i, text}]   onScrub(i|null)
  */
 export function LineChart({ series, band, bandColor, bandLead, xLabels = [], height = 404, fmtY = (v) => String(v), onScrub, n, tickCount = 5, expand = 0 }) {
@@ -101,7 +111,7 @@ export function LineChart({ series, band, bandColor, bandLead, xLabels = [], hei
   const gridEnd = Math.max(0, Math.min(left + pw, w - 18 - 8.4 * Math.max(...t.ticks.map((v) => fmtY(v).length))));
   const x = (i) => left + pw - step * (count - 1 - i + 0.5);
   const y = (v) => top + (1 - (v - t.lo) / (t.hi - t.lo)) * ph;
-  const linePts = (vals, lead) => { const out = []; if (lead != null) out.push([x(-1), y(lead)]); vals.forEach((v, i) => { if (v != null) out.push([x(i), y(v)]); }); return out; };
+  const linePts = (vals, lead) => { const out = []; if (lead != null) out.push([x(-1), y(lead), -1]); vals.forEach((v, i) => { if (v != null) out.push([x(i), y(v), i]); }); return out; };
   let bandPath = null;
   if (band) {
     const idx = band.map((b, i) => (b ? i : -1)).filter((i) => i >= 0);
@@ -123,7 +133,7 @@ export function LineChart({ series, band, bandColor, bandLead, xLabels = [], hei
       ${bandPath && html`<path d=${bandPath} fill=${bandColor} clip-path=${`url(#${clip})`} />`}
       ${series.map((s) => { const pts = linePts(s.values, s.lead); return html`<g clip-path=${`url(#${clip})`}>
         <path d=${pathOf(pts)} fill="none" stroke=${s.color} stroke-width=${s.width || 2} stroke-linejoin="round" stroke-linecap="round" />
-        ${s.dots && pts.map((p) => html`<circle cx=${p[0]} cy=${p[1]} r="3.3" fill="var(--bg-raised)" stroke=${s.color} stroke-width="2" />`)}
+        ${s.dots && pts.map((p) => html`<${Dot} p=${p} r=${3.3} color=${s.color} fill="var(--bg-raised)" width=${2} held=${p[2] < 0 ? !!s.leadSquare : !!(s.squares && s.squares[p[2]])} />`)}
       </g>`; })}
       <line x1="0" x2=${gridEnd} y1=${top + ph} y2=${top + ph} class="axis" />
       ${xLabels.map((l) => html`<g><line x1=${x(l.i)} x2=${x(l.i)} y1=${top + ph} y2=${top + ph + 4} class="axis" /><text x=${x(l.i)} y=${top + ph + 22.5} class="xtick" text-anchor="middle">${l.text}</text></g>`)}

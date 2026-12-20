@@ -1,10 +1,12 @@
 // Weight Trend and Expenditure detail screens.
 
-import { html, Icon, useStore, useState, useMemo, back, openSheet, r0, r1, fmtWt, wt, unitLabel, signed, minus, cls } from './h.js';
-import { LineChart, MiniArea } from './charts.js';
-import { state, trendSeries, expenditureSeries, sortedWeights, totalsByDate } from '../lib/store.js';
+import { html, Icon, useStore, useState, useMemo, back, nav, toast, openSheet, r0, r1, fmtWt, wt, unitLabel, signed, minus, cls } from './h.js';
+import { LineChart, MiniArea, HOLD_COLOR } from './charts.js';
+import { state, trendSeries, expenditureSeries, sortedWeights } from '../lib/store.js';
 import { today, addDays, parse, MONTHS, WD3, fmtRange, fmtWeekdayMonthDay, monthKey, fmtMonthYear, weekStart, lastNDays } from '../lib/dates.js';
-import { weightInfo, expInfo } from '../lib/insights.js';
+import { weightInfo, expInfo, expStatus, expHoldText } from '../lib/insights.js';
+import { isConnected, syncNow } from '../lib/healthsync.js';
+import { syncMessage } from './health.js';
 import { LogWeight } from './dialogs.js';
 
 export const RANGES = [['1W', 7], ['1M', 30], ['3M', 90], ['6M', 180], ['1Y', 365], ['All', 0]];
@@ -118,7 +120,7 @@ export function WeightTrend() {
   return html`
     <${SubBar} title="Weight Trend" info=${[
       'Scale weight bounces around from day to day with water, salt, and food in your gut. The trend weight smooths those swings so you can see the real direction.',
-      'The trend is an exponentially weighted average of your weigh-ins: each new weigh-in nudges it a little, and it holds steady on days you skip.',
+      'The trend is an exponentially weighted average of your weigh-ins: each new weigh-in nudges it a little. On days you skip it eases towards your latest weigh-in, and the gap is filled in properly once you weigh in again.',
       'Weekly weight change, energy balance and the 30-day projection are all derived from how the trend has moved over the past three weeks.',
     ]} />
     <div class="detail-top">
@@ -181,10 +183,19 @@ export function Expenditure() {
   const info = expInfo();
   const [wide, setWide] = useState(false);
   const prevDay = gran === 'D' && dates.length ? exp.map.get(addDays(dates[0], -1)) : null;
-  const totals = totalsByDate();
-  const recentLogged = lastNDays(t, 14).filter((d) => totals.has(d)).length;
-  const recentWeighed = lastNDays(t, 14).filter((d) => state.weights.has(d)).length;
-  const updating = recentLogged >= 4 && recentWeighed >= 2;
+  const st = expStatus();
+  const hold = expHoldText(st);
+  // A bucket is drawn as a "Holding" square when the estimate did not move on any of its days.
+  const held = bks.map((b) => b.dates.length > 0 && b.dates.every((d) => exp.map.has(d) && !!exp.map.get(d).hold));
+  const [syncing, setSyncing] = useState(false);
+  const sync = async () => {
+    setSyncing(true);
+    try { toast(syncMessage(await syncNow()), 3200); } catch (e) {
+      toast(e && e.message ? e.message : 'Sync failed', 4500);
+      if (!isConnected()) nav('/settings');
+    }
+    setSyncing(false);
+  };
   const list = exp.list.slice().reverse();
   const s = scrub != null ? bks[scrub] : null;
 
@@ -193,7 +204,19 @@ export function Expenditure() {
       'Expenditure is the number of calories you burn per day (your TDEE). It is estimated from your own data: what you ate and how your trend weight changed.',
       'If you eat 2,000 kcal a day and your trend weight is flat, you are burning about 2,000. If the trend is falling, you are burning more than you eat, by roughly 3,500 kcal per pound lost.',
       'The estimate moves slowly on purpose, so a single odd day does not swing your targets. The shaded flux range shows the uncertainty in the estimate.',
+      'It needs both halves to move: at least three fully logged days in a week, and weigh-ins. A day is only settled once there is a weigh-in on or after it; until then the estimate holds (the square markers) and catches up when you next weigh in.',
     ]} />
+    ${hold && html`<div class="holdwrap"><div class="holdbox" role="status">
+      <h3><svg width="12" height="12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke=${HOLD_COLOR} stroke-width="2" /></svg>${hold.title}</h3>
+      <p>${hold.text}</p>
+      <div class="pills">
+        ${st.hold === 'weight' && html`<button class="pillbtn" onClick=${() => openSheet(LogWeight, {})}><${Icon} name="add" size=${17} />Log weight</button>`}
+        ${st.hold === 'weight' && (isConnected()
+          ? html`<button class="pillbtn" disabled=${syncing} onClick=${sync}><${Icon} name="refresh" size=${17} />${syncing ? 'Syncing…' : 'Sync Google Health'}</button>`
+          : html`<button class="pillbtn" onClick=${() => nav('/settings')}><${Icon} name="settings" size=${17} />Connect Google Health</button>`)}
+        ${st.hold === 'food' && html`<button class="pillbtn" onClick=${() => nav('/log')}><${Icon} name="nutrition" size=${17} />Open food log</button>`}
+      </div>
+    </div></div>`}
     <div class="detail-top">
       <div class="stats2">
         <div><div class="k">${s ? 'Expenditure' : 'Average'}</div><div class="v">${s ? f0(vals[scrub]) : f0(avg)}<small>kcal</small></div></div>
@@ -202,7 +225,7 @@ export function Expenditure() {
         <div class="rng">${s ? fmtWeekdayMonthDay(s.key) : dates.length ? fmtRange(dates[0], dates[dates.length - 1]) : ''}</div>
       </div>
       <div class="chartwrap" key=${range + gran + wide}>
-        <${LineChart} series=${[{ values: vals, color: 'var(--exp)', width: 2, dots: bks.length <= 31, lead: prevDay ? prevDay.value : null }]} band=${band} bandLead=${prevDay} bandColor="var(--exp-band)" n=${bks.length} expand=${wide ? 1.2 : 0}
+        <${LineChart} series=${[{ values: vals, color: 'var(--exp)', width: 2, dots: bks.length <= 31, squares: held, lead: prevDay ? prevDay.value : null, leadSquare: !!(prevDay && prevDay.hold) }]} band=${band} bandLead=${prevDay} bandColor="var(--exp-band)" n=${bks.length} expand=${wide ? 1.2 : 0}
           xLabels=${xLabelsFor(bks, range)} fmtY=${(v) => String(Math.round(v))} onScrub=${setScrub} />
       </div>
       <${RangeBar} range=${range} setRange=${setRange} gran=${gran} setGran=${setGran} />
@@ -210,7 +233,7 @@ export function Expenditure() {
     <div class="legendbox">
       <span><svg width="20" height="14"><path d="M0,14 L5,3 L10,9 L15,2 L20,14Z" fill="var(--exp)" opacity="0.75" /></svg>Flux Range</span>
       <span><svg width="22" height="12"><line x1="0" x2="22" y1="6" y2="6" stroke="var(--exp)" stroke-width="2" /><circle cx="11" cy="6" r="3.2" fill="var(--card)" stroke="var(--exp)" stroke-width="2" /></svg>Expenditure</span>
-      <span><svg width="12" height="12"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="#a4503a" stroke-width="2" /></svg>Holding</span>
+      <span><svg width="12" height="12"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke=${HOLD_COLOR} stroke-width="2" /></svg>Holding</span>
     </div>
     <section class="section detail">
       <h2 class="h2">Insights & Data</h2>
@@ -221,7 +244,7 @@ export function Expenditure() {
       </div>
       <div class="block">
         <${Stat} value=${f0(info.current)} unit="kcal" title="Current Expenditure" text="The latest estimate of your daily energy expenditure based on your weight trend and nutrition data." />
-        <${Stat} value=${updating ? 'Updating' : 'Holding'} unit="" title="Current Strategy" text=${updating ? 'The app is actively analyzing your weight and nutrition data to update your expenditure estimate.' : 'There is not enough recent weight and nutrition data, so your expenditure estimate is being held steady. Log food and weigh in to resume updates.'} />
+        <${Stat} value=${hold ? 'Holding' : 'Updating'} unit="" title="Current Strategy" text=${hold ? `${hold.title}. ${st.hold === 'weight' ? 'The estimate is held steady until your next weigh-in, then brought up to date.' : 'The estimate is held steady until enough days are logged.'}` : 'The app is actively analyzing your weight and nutrition data to update your expenditure estimate.'} />
       </div>
       ${byMonth(list.slice(0, limit)).map(([mk, items]) => html`<div class="month-h">${fmtMonthYear(mk)}</div>
         <div class="rows big">${items.map((x) => {
@@ -229,7 +252,9 @@ export function Expenditure() {
           const d = prev ? Math.floor(x.value) - Math.floor(prev.value) : null;
           return html`<div class="rowi">
             <span><b>${f0(x.value)} kcal</b><small>${fmtWeekdayMonthDay(x.date)}</small></span>
-            <span class="delta"><i class="ringdot" style="color:var(--exp)"></i>${d == null ? '' : `${d >= 0 ? '+' : '−'}${Math.abs(d)} kcal`}</span></div>`;
+            ${x.hold
+              ? html`<span class="delta"><i class="holddot"></i>Holding</span>`
+              : html`<span class="delta"><i class="ringdot" style="color:var(--exp)"></i>${d == null ? '' : `${d >= 0 ? '+' : '−'}${Math.abs(d)} kcal`}</span>`}</div>`;
         })}</div>`)}
       ${list.length > limit && html`<button class="btn block-btn" onClick=${() => setLimit(limit + 90)}>Show more</button>`}
       ${!list.length && html`<div class="note">Your expenditure estimate appears once you have logged food and weight.</div>`}

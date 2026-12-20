@@ -15,27 +15,67 @@ own device in the browser's IndexedDB.
 - **Import / backup** – brings in MacroFactor export files; one-file JSON backup and restore
 - **Weight sync** – optional: pulls your daily scale weight from Google Health
 
-## Running it
+## Get started
 
-Any static file host works. From this folder:
+**The app is live at <https://aayushu.github.io/ai-tennis-coach/macros/>.** Anyone can use that link.
+There is no account and nothing to sign up for: each phone or browser keeps its own private copy of the
+data, and nobody else who uses the link can see it.
 
-```sh
-python3 -m http.server 8000      # then open http://localhost:8000/
-```
+### 1. Put it on your phone
 
-On GitHub Pages the app lives under `/macros/` of the site that serves this repository
-(for example `https://<user>.github.io/<repo>/macros/`) once this folder is on the published branch.
+- **iPhone:** open the link in **Safari** → Share → **Add to Home Screen** → open *Macros* from the home screen.
+- **Android:** open the link in **Chrome** → ⋮ menu → **Add to Home screen** (or *Install app*).
+- **Computer:** just open the link; it works in any current browser.
+
+Always use the same copy afterwards. On an iPhone the home-screen app and the Safari tab are two separate
+copies with separate data.
+
+### 2. Set it up
+
+The first launch offers two ways in:
+
+- **Start fresh** – enter units, sex, birthday, height, current weight, activity level and a goal (lose,
+  maintain or gain, with a goal weight and weekly rate). The app creates your calorie and macro targets from
+  that.
+- **Import my MacroFactor data** – if you are moving over from MacroFactor, see
+  [Bringing in your data](#bringing-in-your-data).
+
+### 3. Use it
+
+- **Log food:** tap *Search for a food* (or **+**), type, and tap **+** next to a result. The barcode button
+  scans packaged foods; the first scan asks for camera permission. *Quick add* takes plain calories and
+  macros, and you can save your own custom foods.
+- **Log weight:** **+** → *Log weight*, ideally every morning. The trend line and the expenditure estimate
+  are built from your weigh-ins and your food log, and get more accurate the more consistently you log both.
+  Without weigh-ins the expenditure estimate cannot move: the Dashboard card then says *On hold* and the
+  Expenditure screen says what it is waiting for. The next weigh-in brings it up to date over the whole gap.
+- **Weekly check-in:** on your check-in day the Strategy tab proposes new targets from your latest numbers.
+
+### Good to know
+
+- **Your data lives only on your device.** Clearing website data, or deleting the home-screen app, erases
+  it. Use More → **Back up** now and then; it saves one file that More → Import data can restore on any
+  device.
+- **It works offline** after the first visit. Only online food searches and barcode lookups need a connection.
+- **Updates arrive on their own.** More → **Check for updates** fetches the newest version on demand.
+- **Automatic weight sync is optional** and takes a one-time technical setup per person; see
+  [Weight sync from Google Health](#weight-sync-from-google-health). Typing your weight in works without it.
+- This is a personal project, not a medical product. Treat its targets as estimates.
+
+## Hosting your own copy
+
+You do not need to do this to use the app; it is for running a copy you control.
+
+- **GitHub Pages:** fork this repository → Settings → Pages → *Deploy from a branch* → `main`, folder `/` →
+  your copy appears at `https://<you>.github.io/<repo>/macros/`.
+- **Anywhere else:** it is a folder of static files, so any static host works. To try it locally, from this
+  folder:
+
+  ```sh
+  python3 -m http.server 8000      # then open http://localhost:8000/
+  ```
 
 The camera (barcode scanning) and the offline service worker need **HTTPS** or `localhost`.
-
-### Installing on an iPhone
-
-1. Open the app's URL in **Safari**.
-2. Share → **Add to Home Screen**.
-3. Open it from the home screen and import your data there. The home-screen app has its own storage,
-   separate from the Safari tab.
-
-The first time you scan a barcode, iOS asks for camera permission.
 
 ## Bringing in your data
 
@@ -49,13 +89,14 @@ More → **Import data**, then choose both export files together:
 Importing again replaces the earlier import and keeps whatever you logged in this app.
 The files are read on the device; nothing is uploaded anywhere.
 
-**Your data is not part of this repository.** Nothing personal is bundled with the app, so it is safe to host
-publicly; each device gets its data through Import or Restore.
+**Nobody's data is part of this repository.** Nothing personal is bundled with the app, so it is safe to host
+publicly and to share the link; each device gets its data by logging, Import or Restore.
 
 ### Backups
 
 Browsers can evict site data (and deleting the home-screen app removes it). Use More → **Back up** regularly;
-it downloads one JSON file that More → Import data can restore on any device.
+it downloads one JSON file that More → Import data can restore on any device. The same file is how you move
+to a new phone.
 
 ## Weight sync from Google Health
 
@@ -69,8 +110,9 @@ connected scale or app.
 
 ### One-time setup
 
-Google only hands health data to an app registered in a Google Cloud project, so you register this one under
-your own Google account (free; easiest on a computer). More → Settings → Google Health → **How to set this
+Google only hands health data to an app registered in a Google Cloud project, so each person registers it
+under their own Google account (free; easiest on a computer). Nothing is shared between users: your project,
+your sign-in, your data. More → Settings → Google Health → **How to set this
 up** shows the same steps with copy buttons for the exact values.
 
 1. Open <https://console.cloud.google.com> and pick a project, or create one.
@@ -80,8 +122,9 @@ up** shows the same steps with copy buttons for the exact values.
 4. **Data Access → Add or remove scopes** → add
    `https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly`.
 5. **Clients → Create client** → **Web application**, with the app's origin under *Authorized JavaScript
-   origins* (for GitHub Pages `https://<user>.github.io`) and the app's address, ending in a slash, under
-   *Authorized redirect URIs* (`https://<user>.github.io/<repo>/macros/`).
+   origins* and the app's address, ending in a slash, under *Authorized redirect URIs*. For the hosted copy
+   above these are `https://aayushu.github.io` and `https://aayushu.github.io/ai-tennis-coach/macros/`; for
+   your own copy, `https://<you>.github.io` and `https://<you>.github.io/<repo>/macros/`.
 6. In the app: More → Settings → Google Health. Paste the **Client ID** and **Client secret**, tap
    **Connect Google Health**, and allow the health-measurements permission. Google's "hasn't verified this
    app" warning is expected for a personal project (Advanced → Go to …).
@@ -133,11 +176,14 @@ camera is unavailable you can take or choose a photo of the barcode, or type the
 All of this lives in `js/lib/algo/` as small dependency-free modules with unit tests.
 
 - **Trend weight** – exponential moving average (α = 0.1 per day) over scale weights, with missing days
-  filled by linear interpolation between weigh-ins.
+  filled by linear interpolation between weigh-ins. After the latest weigh-in it eases towards that weight
+  until the next one arrives and the gap is filled in.
 - **Expenditure** – a causal estimate from daily intake and the day-to-day change in trend weight
   (see the header of `expenditure.js` for the exact update rule). Days marked as partly logged, days without
   food and today's incomplete day are left out; with fewer than three logged days in a week the estimate
-  holds still.
+  holds still. It also holds on days after the latest weigh-in, because their trend is not known yet, and is
+  recalculated across the gap once a weigh-in arrives. The last day of an imported export was still in
+  progress when the export was made, so it counts as partly logged until something is logged on it here.
 - **Coached program** – calories = expenditure − goal rate × 3500 kcal/lb ÷ 7; protein ≈ 1.06 g per lb of body
   weight; fat = 30 % of calories; carbohydrate gets the rest. Check-ins are weekly.
 

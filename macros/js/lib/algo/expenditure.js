@@ -14,6 +14,14 @@
  * On a day whose previous day was not logged, fast and slow relax towards E.
  * With fewer than 3 logged days in the previous 7 the estimate is frozen.
  *
+ * The trend of a day is only known once a weigh-in exists on or after it (the
+ * gap up to it is then filled in). Until then the caller passes trend = null and
+ * the day waits: no raw value is formed, fast and slow are left alone and E is
+ * carried over unchanged. Without this the estimate would quietly slide towards
+ * the intake, as if the weight were known to be constant. Since the series is
+ * always computed afresh, the waiting days are caught up, with all their logged
+ * food, as soon as the next weigh-in arrives.
+ *
  * Pure module: no dependencies, no DOM. Weights in lb, dates as 'YYYY-MM-DD'.
  */
 
@@ -44,9 +52,14 @@ export const FLUX_DEFAULT = 60;
 export const FLUX_SKEW = 0.05;
 
 /**
- * @typedef {{date: string, kcal: (number|null), trend: number}} ExpenditureDay
+ * @typedef {{date: string, kcal: (number|null), trend: (number|null)}} ExpenditureDay
  *   kcal null = not logged. Pass null for days flagged as partially logged too.
- * @typedef {{date: string, value: number, low: number, high: number}} ExpenditurePoint
+ *   trend null = not known yet: no weigh-in on or after this day (or none before it).
+ * @typedef {{date: string, value: number, low: number, high: number, logged: number, hold: (null|'weight'|'food')}} ExpenditurePoint
+ *   logged = logged days among the LOGGED_WINDOW days before this one.
+ *   hold = why the value could not move on this day: 'weight' while the day waits for a
+ *   weigh-in, 'food' with fewer than MIN_LOGGED_DAYS logged days, null when it was updated
+ *   (and on the days a seed fixes).
  */
 
 function isLogged(day, today) {
@@ -63,6 +76,7 @@ function standardDeviation(values) {
  *
  * @param {ExpenditureDay[]} days consecutive calendar days, ascending. May start
  *   before opts.seed.date: those days only warm up the internal averages.
+ *   Days with trend null wait for a weigh-in (see the module comment).
  * @param {object} opts
  * @param {number} opts.initial starting estimate, used when there is no seed
  * @param {{date: string, value: number}} [opts.seed] "the estimate on seed.date
@@ -87,27 +101,34 @@ export function computeExpenditure(days, opts = {}) {
   for (let i = 0; i < days.length; i++) {
     const day = days[i];
     const held = seed !== null && day.date <= seed.date;
-    if (i > 0) {
-      const prev = days[i - 1];
-      if (isLogged(prev, today) && Number.isFinite(day.trend) && Number.isFinite(prev.trend)) {
-        const raw = prev.kcal - KCAL_PER_LB * (day.trend - prev.trend);
-        fast += FAST_ALPHA * (raw - fast);
-        slow += SLOW_ALPHA * (raw - slow);
-        raws.push(raw);
-        if (raws.length > FLUX_WINDOW) raws.shift();
-      } else {
-        fast += FAST_ALPHA * (estimate - fast);
-        slow += SLOW_ALPHA * (estimate - slow);
+    const settled = Number.isFinite(day.trend);
+    let logged = 0;
+    for (let k = 1; k <= LOGGED_WINDOW && i - k >= 0; k++) if (isLogged(days[i - k], today)) logged++;
+    let hold = null;
+    if (!settled) {
+      // Waiting for a weigh-in: nothing is learned and nothing decays.
+      if (!held) hold = 'weight';
+    } else {
+      if (i > 0) {
+        const prev = days[i - 1];
+        if (isLogged(prev, today) && Number.isFinite(prev.trend)) {
+          const raw = prev.kcal - KCAL_PER_LB * (day.trend - prev.trend);
+          fast += FAST_ALPHA * (raw - fast);
+          slow += SLOW_ALPHA * (raw - slow);
+          raws.push(raw);
+          if (raws.length > FLUX_WINDOW) raws.shift();
+        } else {
+          fast += FAST_ALPHA * (estimate - fast);
+          slow += SLOW_ALPHA * (estimate - slow);
+        }
       }
       if (!held) {
-        let logged = 0;
-        for (let k = 1; k <= LOGGED_WINDOW && i - k >= 0; k++) if (isLogged(days[i - k], today)) logged++;
         if (logged >= MIN_LOGGED_DAYS) {
           const confidence = logged / LOGGED_WINDOW;
           let step = GAIN * (fast - estimate);
           if (fast < estimate) step += DOWN_GAIN * Math.min(0, slow - estimate);
           estimate += confidence * step;
-        }
+        } else hold = 'food';
       }
     }
     const half =
@@ -115,9 +136,46 @@ export function computeExpenditure(days, opts = {}) {
         ? Math.min(FLUX_MAX, Math.max(FLUX_MIN, FLUX_SPREAD_FACTOR * standardDeviation(raws)))
         : FLUX_DEFAULT;
     const skew = Math.max(-half / 2, Math.min(half / 2, FLUX_SKEW * (fast - estimate)));
-    out.push({ date: day.date, value: estimate, low: estimate - half + skew, high: estimate + half + skew });
+    out.push({ date: day.date, value: estimate, low: estimate - half + skew, high: estimate + half + skew, logged, hold });
   }
   return out;
+}
+
+/** Days a weigh-in may be missing before the estimate is reported as on hold. */
+export const WEIGH_IN_GRACE_DAYS = 1;
+
+const dayNumber = (date) => {
+  const [y, m, d] = date.split('-').map(Number);
+  return Math.round(Date.UTC(y, m - 1, d) / 86400000);
+};
+
+/**
+ * Whether the estimate is moving right now and, if not, what it is waiting for.
+ *
+ * A weigh-in today or yesterday counts as current: the day in progress has simply
+ * not been weighed yet. Longer than that and the estimate is waiting for a
+ * weigh-in. With weigh-ins in place it can still be frozen for lack of logged food.
+ *
+ * @param {ExpenditurePoint[]} series one point per day, ending today (points taken
+ *   from an import may lack `logged`)
+ * @param {{today: string, lastWeighIn: (string|null)}} ctx lastWeighIn = date of the
+ *   latest weigh-in, null when there is none
+ * @returns {{hold: (null|'weight'|'food'), started: boolean, lastWeighIn: (string|null), daysSinceWeighIn: (number|null),
+ *   logged: (number|null), needed: number, window: number}} started = the estimate has been
+ *   updated at least once (or comes with imported history); logged = logged days among the
+ *   `window` days before today (null when unknown); needed = how many it takes
+ */
+export function expenditureStatus(series, { today, lastWeighIn = null } = {}) {
+  const daysSinceWeighIn = lastWeighIn && today ? dayNumber(today) - dayNumber(lastWeighIn) : null;
+  const last = series && series.length ? series[series.length - 1] : null;
+  const logged = last && Number.isFinite(last.logged) ? last.logged : null;
+  let hold = null;
+  if (last) {
+    if (daysSinceWeighIn == null || daysSinceWeighIn > WEIGH_IN_GRACE_DAYS) hold = 'weight';
+    else if (logged != null && logged < MIN_LOGGED_DAYS) hold = 'food';
+  }
+  const started = !!series && series.some((p) => !p.hold);
+  return { hold, started, lastWeighIn: lastWeighIn || null, daysSinceWeighIn, logged, needed: MIN_LOGGED_DAYS, window: LOGGED_WINDOW };
 }
 
 const ACTIVITY_FACTORS = {
