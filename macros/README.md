@@ -52,6 +52,10 @@ The first launch offers two ways in:
   fully logged days in the week before. When either is missing the Dashboard card says *On hold* and the
   Expenditure screen says which one, with the way out. The next weigh-in brings it up to date over the whole
   gap; food that is still tracked in another app has to be brought across with an import (see below).
+- **After a few days without logged food** the estimate holds until three days are logged again, and then
+  moves in small steps at first, so for a while it can look stuck when it is not. The Expenditure screen
+  says which days are missing, on which day it will move again, and afterwards that it is *Updating again*
+  and since when; each held day in its list says what was missing.
 - **Weekly check-in:** on your check-in day the Strategy tab proposes new targets from your latest numbers.
 
 ### Good to know

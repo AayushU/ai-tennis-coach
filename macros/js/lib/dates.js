@@ -44,6 +44,18 @@ export function fmtRange(a, b) {
   if (da.getFullYear() === db.getFullYear()) return `${fmtMonthDay(a)} - ${fmtFull(b)}`;
   return `${fmtFull(a)} - ${fmtFull(b)}`;
 }
+/** A list of days with consecutive days written as ranges: "Dec 9–13", "Dec 4, Dec 9–13", "Nov 29 – Dec 2". */
+export function fmtDayRuns(days) {
+  const runs = [];
+  for (const d of [...days].sort()) {
+    const last = runs[runs.length - 1];
+    if (last && addDays(last[1], 1) === d) last[1] = d; else if (!last || last[1] !== d) runs.push([d, d]);
+  }
+  return runs.map(([a, b]) => {
+    if (a === b) return fmtMonthDay(a);
+    return monthKey(a) === monthKey(b) ? `${fmtMonthDay(a)}–${parse(b).getDate()}` : `${fmtMonthDay(a)} – ${fmtMonthDay(b)}`;
+  }).join(', ');
+}
 export function monthKey(s) { return s.slice(0, 7); }
 export function fmtMonthYear(s) { const d = parse(s.length === 7 ? s + '-01' : s); return `${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()}`; }
 

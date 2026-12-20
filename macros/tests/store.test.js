@@ -43,7 +43,7 @@ globalThis.indexedDB = memoryIndexedDB();
 
 const store = await import('../js/lib/store.js');
 const { setNow, addDays, range } = await import('../js/lib/dates.js');
-const { expStatus, expHoldText } = await import('../js/lib/insights.js');
+const { expStatus, expHoldText, expResumedText } = await import('../js/lib/insights.js');
 
 const close = (actual, expected, tol = 1e-9) =>
   assert.ok(Math.abs(actual - expected) <= tol, `expected ${actual} to be within ${tol} of ${expected}`);
@@ -241,8 +241,10 @@ test('store: weigh-ins alone do not move the estimate, and the notice says that 
   assert.equal(words.tag, 'On hold · log food');
   assert.equal(words.title, 'On hold: no food logged since Mar 1');
   assert.match(words.text, /^Your weigh-ins are up to date, but on their own they cannot move the estimate/);
-  assert.match(words.text, /at least 3 of the 7 days before today fully logged; right now 0 are\./);
-  assert.match(words.text, /import a newer export if you track it in another app\.$/);
+  assert.match(words.text, /at least 3 of the 7 days before today fully logged; right now 0 are\. Logging every day/, 'with nothing logged the title names the gap, the text does not repeat it');
+  assert.match(words.text, /Logging every day from today, it starts moving again on Tue, Mar 19\. If you track your food in another app, import a newer export instead\.$/);
+  assert.equal(st.resumeOn, addDays(D, 18), 'three logged days from today: the day after them');
+  assert.equal(expResumedText(), null, 'nothing has resumed while it is held');
 
   // three logged days are enough to get it going again
   store.addEntries(range(addDays(D, 12), addDays(D, 14)).map((d) => meal(d, 2000)));
@@ -257,12 +259,14 @@ test('store: the notice follows what is logged: one day short, food today, a par
   store.addEntries(range('2030-01-01', '2030-01-10').map((d) => meal(d, 2000)).concat([meal('2030-01-18', 2000), meal('2030-01-19', 2000)]));
   let words = expHoldText();
   assert.equal(words.title, 'On hold: not enough food logged', 'food was logged yesterday, there is just too little of it');
-  assert.match(words.text, /right now 2 are\. Log your food here to get it moving\.$/, 'no import to point to');
+  assert.match(words.text, /right now 2 are \(Jan 13–17 have no food logged\)\. Logging every day from today, it starts moving again on Mon, Jan 21\.$/, 'the missing days are named; no import to point to');
+  assert.deepEqual(expStatus().gap, { none: range('2030-01-13', '2030-01-17'), partial: [] });
   store.addEntries([meal('2030-01-20', 600)]);
-  assert.match(expHoldText().text, /right now 2 are\. Today counts once the day is over\. Log your food here/);
+  assert.match(expHoldText().text, /right now 2 are \(Jan 13–17 have no food logged\)\. Today counts once the day is over\. Logging every day from today, it starts moving again on Mon, Jan 21\.$/);
   store.setPartial('2030-01-19', true);
   assert.equal(expStatus().logged, 1);
-  assert.match(expHoldText().text, /right now 1 is\. Today counts once the day is over\. Days marked as partly logged are left out\. Log your food here/);
+  assert.equal(expStatus().resumeOn, '2030-01-22', 'one logged day fewer behind it: a day later');
+  assert.match(expHoldText().text, /right now 1 is \(Jan 13–17 have no food logged and Jan 19 is marked as partly logged\)\. Today counts once the day is over\. Logging every day from today, it starts moving again on Tue, Jan 22\.$/);
 });
 
 test('store: with neither a weigh-in nor food the notice asks for both, and a weigh-in alone does not lift it', async () => {
@@ -283,6 +287,111 @@ test('store: with neither a weigh-in nor food the notice asks for both, and a we
   store.setWeight(addDays(D, 15), 176);
   assert.equal(expStatus().hold, 'food');
   assert.equal(expHoldText().tag, 'On hold · log food');
+});
+
+test('store: after a gap in the food log the estimate holds, moves again, and says so for a week', async () => {
+  const D = '2030-03-01';
+  const day = (n) => addDays(D, n);
+  const weigh = (to) => store.setWeights(range(day(1), day(to)).map((date, k) => ({ date, lb: 177 - 0.05 * k + (k % 2 ? 0.3 : -0.3), src: 'ghealth' })));
+  const goTo = (n) => { clock(day(n)); store.refreshIfDayChanged(); weigh(n); };
+  await fresh(D);
+  await store.applyImport({ sheets: workbook(D) });
+  // food on the three days after the import, nothing for five days, then every day again
+  store.addEntries(range(day(1), day(3)).map((d) => meal(d, 2000)));
+
+  // the day logging resumes: two logged days behind it, so it is held, and the notice names the gap
+  goTo(9);
+  store.addEntries([meal(day(9), 700)]);
+  let st = expStatus();
+  assert.deepEqual({ hold: st.hold, logged: st.logged, resumeOn: st.resumeOn, gap: st.gap },
+    { hold: 'food', logged: 2, resumeOn: day(12), gap: { none: range(day(4), day(8)), partial: [] } });
+  let words = expHoldText();
+  assert.equal(words.title, 'On hold: not enough food logged');
+  assert.match(words.text, /right now 2 are \(Mar 5–9 have no food logged\)\. Today counts once the day is over\. Logging every day from today, it starts moving again on Wed, Mar 13\./);
+  assert.equal(expResumedText(), null);
+
+  // the promise holds on the two days after it
+  for (const n of [10, 11]) {
+    goTo(n);
+    store.addEntries([meal(day(n - 1), 1300), meal(day(n), 700)]);
+    assert.equal(expStatus().hold, 'food', `day ${n}`);
+    assert.equal(expStatus().resumeOn, day(12), `day ${n}`);
+  }
+
+  // three logged days behind it: it moves again, in small steps, and a note says what happened
+  goTo(15);
+  store.addEntries(range(day(11), day(14)).map((d) => meal(d, d === day(11) ? 1300 : 2000)));
+  const after = values().filter((p) => p.date > D);
+  assert.deepEqual(after.map((p) => p.hold), Array(8).fill(null).concat(['food', 'food', 'food'], Array(4).fill(null)));
+  assert.deepEqual(after.map((p) => p.logged), [6, 6, 6, 6, 5, 4, 3, 3, 2, 2, 2, 3, 4, 5, 6]);
+  assert.equal(on(day(11)).value, on(day(8)).value, 'flat across the hold');
+  assert.ok(on(day(12)).value !== on(day(11)).value, 'moving from the fourth day');
+  st = expStatus();
+  assert.equal(st.hold, null);
+  assert.equal(expHoldText(), null);
+  assert.deepEqual(st.resumed, { from: day(9), to: day(11), since: day(12), gap: { none: range(day(4), day(8)), partial: [] } });
+  const note = expResumedText();
+  assert.equal(note.tag, 'Updating again');
+  assert.equal(note.title, 'Updating again since Mar 13');
+  assert.equal(note.text, 'It was on hold from Mar 10 to Mar 12: Mar 5–9 have no food logged, so fewer than 3 of the 7 days before were fully logged. '
+    + 'It moves in small steps at first and picks up as the week fills in: 6 of the 7 days before today are fully logged now.');
+
+  // today's weigh-in still to come: the note stays (the newest day only waits for it)
+  store.deleteWeight(day(15));
+  assert.equal(on(day(15)).hold, 'weight');
+  assert.equal(expStatus().hold, null);
+  assert.equal(expResumedText().title, 'Updating again since Mar 13');
+
+  // it stays for a week from the day it resumed, then goes
+  goTo(18);
+  store.addEntries(range(day(15), day(17)).map((d) => meal(d, 2000)));
+  assert.match(expResumedText().text, /all 7 days before today are fully logged now\.$/);
+  const withGap = on(day(18)).value;
+  goTo(19);
+  store.addEntries([meal(day(18), 2000)]);
+  assert.equal(expStatus().resumed, null);
+  assert.equal(expResumedText(), null);
+
+  // logging the missing days after the fact undoes the hold: the series is always worked out from the whole log
+  store.addEntries(range(day(4), day(8)).map((d) => meal(d, 2000)));
+  assert.ok(values().filter((p) => p.date > D).every((p) => !p.hold), 'no held day left');
+  assert.ok(on(day(18)).value !== withGap, 'and the days of the gap now count');
+});
+
+test('store: a one-day hold, and a partly logged day behind it, are worded as such', async () => {
+  const D = '2030-03-01';
+  const day = (n) => addDays(D, n);
+  await fresh(D);
+  await store.applyImport({ sheets: workbook(D) });
+  clock(day(9)); store.refreshIfDayChanged();
+  store.setWeights(range(day(1), day(9)).map((date, k) => ({ date, lb: 177 - 0.05 * k, src: 'ghealth' })));
+  // two logged days, four without food, then logging again: only the first day back sees two logged days
+  store.addEntries([1, 2, 7, 8].map((n) => meal(day(n), 2000)));
+  assert.deepEqual(values().filter((p) => p.date > D).map((p) => p.hold), [null, null, null, null, null, null, 'food', null, null]);
+  // the export day counts as partly logged, and it is one of the seven days behind the hold
+  assert.deepEqual(expStatus().resumed, { from: day(7), to: day(7), since: day(8), gap: { none: range(day(3), day(6)), partial: [D] } });
+  assert.match(expResumedText().text, /^It was on hold on Mar 8: Mar 4–7 have no food logged and Mar 1 is marked as partly logged, so fewer than 3 of the 7 days before were fully logged\./);
+  assert.equal(expResumedText().title, 'Updating again since Mar 9');
+});
+
+test('store: no note when nothing was held lately', async () => {
+  await fresh('2030-01-20');
+  store.setWeights(range('2030-01-01', '2030-01-20').map((date, k) => ({ date, lb: 180 - 0.05 * k, src: 'app' })));
+  store.addEntries(range('2030-01-01', '2030-01-19').map((d) => meal(d, 2000)));
+  // the first days of a new log are held for lack of food too, but that was more than a week ago
+  assert.deepEqual(values().slice(0, 4).map((p) => p.hold), ['food', 'food', 'food', null]);
+  assert.equal(expStatus().hold, null);
+  assert.equal(expStatus().resumed, null);
+  assert.equal(expResumedText(), null);
+  // a hold for a missing weigh-in is not a food hold that ended
+  await fresh('2030-01-20');
+  store.setWeights(range('2030-01-01', '2030-01-17').map((date, k) => ({ date, lb: 180 - 0.05 * k, src: 'app' })));
+  store.addEntries(range('2030-01-01', '2030-01-19').map((d) => meal(d, 2000)));
+  assert.equal(expStatus().hold, 'weight');
+  assert.equal(expResumedText(), null);
+  store.setWeight('2030-01-20', 179);
+  assert.equal(expStatus().hold, null);
+  assert.equal(expResumedText(), null);
 });
 
 test('store: importing a newer export brings the days since the last one across', async () => {

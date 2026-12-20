@@ -2,7 +2,7 @@ import { html, Icon, useStore, useState, useRef, nav, openSheet, r0, wt, fmtWt, 
 import { Sparkline, BarLine, MacroStack, ProgressBar } from './charts.js';
 import { state, totalsOn, targetsOn, trendSeries, expenditureSeries, currentTrend, currentExpenditure, updateSettings, checkinStatus } from '../lib/store.js';
 import { today, weekStart, addDays, range, WD1_MON, lastNDays } from '../lib/dates.js';
-import { energyBalance, goalInfo, habit, macroDays, expHoldText } from '../lib/insights.js';
+import { energyBalance, goalInfo, habit, macroDays, expStatus, expHoldText, expResumedText } from '../lib/insights.js';
 import { DashboardOptions } from './dialogs.js';
 import { openCheckIn } from './strategy.js';
 
@@ -109,7 +109,8 @@ export function Dashboard() {
   const tot = totalsOn(t).n, tgt = targetsOn(t);
   const ci = checkinStatus();
   const bal = eb.avg;
-  const hold = expHoldText();
+  const est = expStatus();
+  const hold = expHoldText(est), resumed = expResumedText(est);
 
   return html`
     <div class="top">
@@ -125,7 +126,7 @@ export function Dashboard() {
     <section class="section">
       <h2 class="h2">Insights & Analytics</h2>
       <div class="grid2">
-        <${Card} title="Expenditure" sub="Last 7 Days" flag=${hold && hold.tag} to="/expenditure" value=${currentExpenditure() == null ? '–' : Math.floor(currentExpenditure())} unit="kcal">
+        <${Card} title="Expenditure" sub=${resumed ? resumed.tag : 'Last 7 Days'} flag=${hold && hold.tag} to="/expenditure" value=${currentExpenditure() == null ? '–' : Math.floor(currentExpenditure())} unit="kcal">
           <${Sparkline} values=${exp7.map((x) => (x ? x.value : null))} band=${exp7.every(Boolean) ? exp7 : null} squares=${exp7.map((x) => !!(x && x.hold))} color="var(--exp)" bandColor="var(--exp-band)" />
         <//>
         <${Card} title="Weight Trend" sub="Last 7 Days" to="/weight-trend" value=${fmtWt(currentTrend())} unit=${unitLabel()}>

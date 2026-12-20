@@ -426,6 +426,9 @@ button.card:active, .entrycard:active { transform: scale(0.985); }
 .holdbox .pillbtn { background: #47352d; }
 .holdbox .pillbtn:active { background: #5a443a; }
 .holddot { width: 10px; height: 10px; border: 2px solid #a4503a; display: inline-block; }
+/* the same box for good news: the estimate is moving again */
+.holdbox.calm { background: var(--card); border-color: var(--line); }
+.holdbox.calm h3 .ringdot { flex: none; }
 
 /* ---------- import: days with food from both the export and the app ---------- */
 .note.overlap { background: #2d2420; border: 1px solid #4b352c; }
