@@ -414,3 +414,15 @@ button.card:active, .entrycard:active { transform: scale(0.985); }
 .hs-steps li { margin-top: 10px; }
 .hs-steps b { color: #fff; font-weight: 600; }
 .hs-diag { margin: 10px 0 0; padding: 12px; background: #2c2c2c; border-radius: 10px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #e6e6e6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+
+/* ---------- expenditure estimate on hold ---------- */
+.card .sub.flag { color: var(--exp); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.holdwrap { background: var(--bg-raised); padding: 8px var(--pad) 2px; }
+.holdbox { background: #2d2420; border: 1px solid #4b352c; border-radius: 13px; padding: 13px 14px 13px; }
+.holdbox h3 { font-size: 15.5px; font-weight: 600; letter-spacing: 0.01em; display: flex; align-items: center; gap: 9px; }
+.holdbox h3 svg { flex: none; }
+.holdbox p { font-size: 13.4px; color: #d2c9c5; line-height: 18.5px; letter-spacing: 0.02em; margin-top: 7px; }
+.holdbox .pills { border: 0; margin: 12px 0 0; padding: 0; flex-wrap: wrap; overflow: visible; }
+.holdbox .pillbtn { background: #47352d; }
+.holdbox .pillbtn:active { background: #5a443a; }
+.holddot { width: 10px; height: 10px; border: 2px solid #a4503a; display: inline-block; }

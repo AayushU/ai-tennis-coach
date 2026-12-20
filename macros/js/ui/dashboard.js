@@ -2,7 +2,7 @@ import { html, Icon, useStore, useState, useRef, nav, openSheet, r0, wt, fmtWt, 
 import { Sparkline, BarLine, MacroStack, ProgressBar } from './charts.js';
 import { state, totalsOn, targetsOn, trendSeries, expenditureSeries, currentTrend, currentExpenditure, updateSettings, checkinStatus } from '../lib/store.js';
 import { today, weekStart, addDays, range, WD1_MON, lastNDays } from '../lib/dates.js';
-import { energyBalance, goalInfo, habit, macroDays } from '../lib/insights.js';
+import { energyBalance, goalInfo, habit, macroDays, expHoldText } from '../lib/insights.js';
 import { DashboardOptions } from './dialogs.js';
 import { openCheckIn } from './strategy.js';
 
@@ -87,9 +87,9 @@ function WeeklyNutrition({ setPage }) {
   </div>`;
 }
 
-function Card({ title, sub, to, value, unit, children }) {
+function Card({ title, sub, to, value, unit, children, flag }) {
   return html`<button class="card" onClick=${() => nav(to)}>
-    <h3>${title}</h3><div class="sub">${sub}</div>
+    <h3>${title}</h3><div class=${cls('sub', flag && 'flag')}>${flag || sub}</div>
     <div class="viz">${children}</div>
     <div class="foot"><span><b>${value}</b><small>${unit}</small></span><${Icon} name="chevron_right" size=${20} /></div>
   </button>`;
@@ -109,6 +109,7 @@ export function Dashboard() {
   const tot = totalsOn(t).n, tgt = targetsOn(t);
   const ci = checkinStatus();
   const bal = eb.avg;
+  const hold = expHoldText();
 
   return html`
     <div class="top">
@@ -124,8 +125,8 @@ export function Dashboard() {
     <section class="section">
       <h2 class="h2">Insights & Analytics</h2>
       <div class="grid2">
-        <${Card} title="Expenditure" sub="Last 7 Days" to="/expenditure" value=${currentExpenditure() == null ? '–' : Math.floor(currentExpenditure())} unit="kcal">
-          <${Sparkline} values=${exp7.map((x) => (x ? x.value : null))} band=${exp7.every(Boolean) ? exp7 : null} color="var(--exp)" bandColor="var(--exp-band)" />
+        <${Card} title="Expenditure" sub="Last 7 Days" flag=${hold && hold.tag} to="/expenditure" value=${currentExpenditure() == null ? '–' : Math.floor(currentExpenditure())} unit="kcal">
+          <${Sparkline} values=${exp7.map((x) => (x ? x.value : null))} band=${exp7.every(Boolean) ? exp7 : null} squares=${exp7.map((x) => !!(x && x.hold))} color="var(--exp)" bandColor="var(--exp-band)" />
         <//>
         <${Card} title="Weight Trend" sub="Last 7 Days" to="/weight-trend" value=${fmtWt(currentTrend())} unit=${unitLabel()}>
           <${Sparkline} values=${days7.map((d) => (trend.map.has(d) ? Math.round(wt(trend.map.get(d)) * 10) / 10 : null))} color="var(--weight)" />

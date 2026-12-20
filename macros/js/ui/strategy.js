@@ -3,7 +3,7 @@ import { Ring } from './charts.js';
 import { state, currentProgram, activeGoal, checkinStatus, currentExpenditure, currentTrend, sortedWeights, saveProgram, saveGoal, deleteGoal, totalsByDate, trendOn, newId } from '../lib/store.js';
 import { today, addDays, fmtMonthDay, fmtFull, WD1_MON, lastNDays, diffDays, WEEKDAYS } from '../lib/dates.js';
 import { computeProgram } from '../lib/algo/program.js';
-import { goalInfo, goalRateLb } from '../lib/insights.js';
+import { goalInfo, goalRateLb, expStatus, expHoldText } from '../lib/insights.js';
 
 const GOAL_TITLE = { lose: 'Weight Loss Goal', gain: 'Weight Gain Goal', maintain: 'Maintenance Goal' };
 
@@ -43,6 +43,8 @@ function CheckIn({ close }) {
   const next = proposeProgram();
   const cur = prog ? prog.days[0] : null;
   const manual = prog && prog.type === 'manual';
+  const est = expStatus();
+  const hold = expHoldText(est);
   const Row = ({ k, a, b }) => html`<div class="kv"><span>${k}</span><span>${a}${b != null ? html` → <b>${b}</b>` : ''}</span></div>`;
   return html`<div>
     <div class="sheet-head"><h2>Weekly check-in</h2><button class="iconbtn" onClick=${close} aria-label="Close"><${Icon} name="close" size=${20} /></button></div>
@@ -50,8 +52,9 @@ function CheckIn({ close }) {
       <${Row} k="Days logged (last 7)" a=${`${logged.length}/7`} />
       <${Row} k="Average intake" a=${avg == null ? '–' : `${r0(avg)} kcal`} />
       <${Row} k="Trend weight change" a=${dW == null ? '–' : `${minus(wt(dW), 1)} ${unitLabel()}`} />
-      <${Row} k="Expenditure estimate" a=${`${Math.floor(currentExpenditure() || 0)} kcal`} />
+      <${Row} k="Expenditure estimate" a=${`${Math.floor(currentExpenditure() || 0)} kcal${hold ? ' (on hold)' : ''}`} />
     </div>
+    ${hold && html`<div class="hint">${hold.title}. ${est.hold === 'weight' ? 'Weigh in' : 'Log a few more days'} first if you want targets based on an up-to-date estimate.</div>`}
     ${next ? html`<div class="grp"><span>${manual ? 'Your manual program stays as is' : 'New daily targets'}</span></div>
       <div class="note">
         <${Row} k="Calories" a=${cur ? r0(cur.calories) : '–'} b=${manual ? null : r0(next.calories)} />

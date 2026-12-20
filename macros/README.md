@@ -47,6 +47,8 @@ The first launch offers two ways in:
   macros, and you can save your own custom foods.
 - **Log weight:** **+** → *Log weight*, ideally every morning. The trend line and the expenditure estimate
   are built from your weigh-ins and your food log, and get more accurate the more consistently you log both.
+  Without weigh-ins the expenditure estimate cannot move: the Dashboard card then says *On hold* and the
+  Expenditure screen says what it is waiting for. The next weigh-in brings it up to date over the whole gap.
 - **Weekly check-in:** on your check-in day the Strategy tab proposes new targets from your latest numbers.
 
 ### Good to know
@@ -174,11 +176,14 @@ camera is unavailable you can take or choose a photo of the barcode, or type the
 All of this lives in `js/lib/algo/` as small dependency-free modules with unit tests.
 
 - **Trend weight** – exponential moving average (α = 0.1 per day) over scale weights, with missing days
-  filled by linear interpolation between weigh-ins.
+  filled by linear interpolation between weigh-ins. After the latest weigh-in it eases towards that weight
+  until the next one arrives and the gap is filled in.
 - **Expenditure** – a causal estimate from daily intake and the day-to-day change in trend weight
   (see the header of `expenditure.js` for the exact update rule). Days marked as partly logged, days without
   food and today's incomplete day are left out; with fewer than three logged days in a week the estimate
-  holds still.
+  holds still. It also holds on days after the latest weigh-in, because their trend is not known yet, and is
+  recalculated across the gap once a weigh-in arrives. The last day of an imported export was still in
+  progress when the export was made, so it counts as partly logged until something is logged on it here.
 - **Coached program** – calories = expenditure − goal rate × 3500 kcal/lb ÷ 7; protein ≈ 1.06 g per lb of body
   weight; fat = 30 % of calories; carbohydrate gets the rest. Check-ins are weekly.
 

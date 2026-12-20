@@ -8,7 +8,9 @@ import { APP_VERSION } from '../lib/version.js';
 
 function useHealth() {
   const [, set] = useState(0);
-  useEffect(() => onHealth(() => set((n) => n + 1)), []);
+  // Subscribe, then draw once more: a sync that ended between the first draw and this moment would
+  // otherwise leave its spinner on the screen for good.
+  useEffect(() => { const off = onHealth(() => set((n) => n + 1)); set((n) => n + 1); return off; }, []);
   return health();
 }
 
@@ -21,7 +23,8 @@ export function syncMessage(r) {
   const n = r.added.length;
   if (!n) return r.seen ? 'Weight is up to date' : 'No weigh-ins found in Google Health for the last 30 days';
   const t = r.added.find((w) => w.date === today());
-  if (t) return `Weight synced: ${fmtWt(t.lb)} ${unitLabel()}`;
+  if (t && n === 1) return `Weight synced: ${fmtWt(t.lb)} ${unitLabel()}`;
+  if (t) return `${n} weigh-ins synced · today ${fmtWt(t.lb)} ${unitLabel()}`;
   return `${n} weigh-in${n === 1 ? '' : 's'} synced from Google Health`;
 }
 

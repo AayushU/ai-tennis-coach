@@ -1,6 +1,6 @@
 import { html, render } from './ui/h.js';
 import { App } from './ui/app.js';
-import { load } from './lib/store.js';
+import { load, refreshIfDayChanged } from './lib/store.js';
 import { requestPersistence } from './lib/db.js';
 import { setNow } from './lib/dates.js';
 import { parseReturn, cleanSearch } from './lib/ghealth.js';
@@ -42,5 +42,10 @@ async function boot() {
   });
   // Offline cache: on by default when served over HTTPS; add ?sw to the URL to try it on localhost.
   startUpdates();
+  // An installed app can stay open for days: move every screen on to the new day when it comes.
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshIfDayChanged(); });
+  window.addEventListener('pageshow', refreshIfDayChanged);
+  window.addEventListener('focus', refreshIfDayChanged);
+  setInterval(() => { if (document.visibilityState === 'visible') refreshIfDayChanged(); }, 60000);
 }
 boot();
